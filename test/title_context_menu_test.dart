@@ -26,37 +26,62 @@ void main() {
         tester.view.physicalSize = const Size(1280, 1000);
         addTearDown(tester.view.resetDevicePixelRatio);
         addTearDown(tester.view.resetPhysicalSize);
+        Preferences? saved;
+        expect(
+          Preferences.fromJson(
+            Preferences().toJson()..remove('hideGamesButton'),
+          ).hideGamesButton,
+          isFalse,
+        );
         await tester.pumpWidget(
           FreeSceneApp(
             initialPreferences: Preferences(language: language, providers: {}),
             catalogRepository: DemoCatalog(),
-            savePreferences: (_) async {},
+            savePreferences: (value) async => saved = value,
           ),
         );
         await tester.pumpAndSettle();
         final games = find.byKey(const ValueKey('catalog-kind-games'));
-        Future<void> toggleProvider() async {
+        Future<void> changeSetting(String key) async {
           await tester.tap(find.byKey(const ValueKey('sidebar-settings')));
           await tester.pumpAndSettle();
-          final checkbox = find.byKey(const ValueKey('provider-demo'));
-          await tester.ensureVisible(checkbox);
-          await tester.tap(checkbox);
+          final control = find.byKey(ValueKey(key));
+          await tester.ensureVisible(control);
+          await tester.pumpAndSettle();
+          await tester.tap(control);
           await tester.pumpAndSettle();
           await tester.tap(find.byKey(const ValueKey('settings-back')));
           await tester.pumpAndSettle();
         }
 
         expect(games, findsNothing);
-        await toggleProvider();
+        await changeSetting('provider-demo');
         expect(games, findsOneWidget);
         await tester.tap(games);
         await tester.pumpAndSettle();
-        await toggleProvider();
+        await changeSetting('provider-demo');
         expect(games, findsNothing);
         final selected = tester.widget<CatalogKindSwitch>(
           find.byType(CatalogKindSwitch),
         );
         expect(selected.value, CatalogKind.movies);
+        await changeSetting('provider-demo');
+        await tester.tap(games);
+        await tester.pumpAndSettle();
+        await changeSetting('settings-hide-games-true');
+        expect(games, findsNothing);
+        expect(
+          tester
+              .widget<CatalogKindSwitch>(find.byType(CatalogKindSwitch))
+              .value,
+          CatalogKind.movies,
+        );
+        expect(Preferences.fromJson(saved!.toJson()).hideGamesButton, isTrue);
+        await changeSetting('provider-demo');
+        await changeSetting('provider-demo');
+        expect(games, findsNothing);
+        await changeSetting('settings-hide-games-false');
+        expect(games, findsOneWidget);
         await tester.pumpWidget(const SizedBox());
       },
     );

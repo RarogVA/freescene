@@ -13,6 +13,7 @@ class Preferences {
     this.scale = 100,
     this.sidebarCollapsed = false,
     this.tvAnimations = true,
+    this.hideGamesButton = false,
     this.lastSeenChangelog,
     Set<NotificationEvent>? notifications,
     Set<SourceProvider>? providers,
@@ -27,6 +28,7 @@ class Preferences {
   final int scale;
   final bool sidebarCollapsed;
   final bool tvAnimations;
+  final bool hideGamesButton;
   final String? lastSeenChangelog;
   final Set<NotificationEvent> notifications;
   static Set<SourceProvider> get defaultProviders => SourceProvider.values
@@ -35,6 +37,9 @@ class Preferences {
   static List<SourceProvider> get availableProviders =>
       visibleProviders(SourceProvider.values);
   final Set<SourceProvider> providers;
+  bool get showGames =>
+      !hideGamesButton &&
+      providers.any((p) => p.descriptor?.gameCatalog == true);
   bool get english => language == AppLanguage.en;
 
   Preferences copyWith({
@@ -43,6 +48,7 @@ class Preferences {
     int? scale,
     bool? sidebarCollapsed,
     bool? tvAnimations,
+    bool? hideGamesButton,
     String? lastSeenChangelog,
     Set<NotificationEvent>? notifications,
     Set<SourceProvider>? providers,
@@ -52,6 +58,7 @@ class Preferences {
     scale: scale ?? this.scale,
     sidebarCollapsed: sidebarCollapsed ?? this.sidebarCollapsed,
     tvAnimations: tvAnimations ?? this.tvAnimations,
+    hideGamesButton: hideGamesButton ?? this.hideGamesButton,
     lastSeenChangelog: lastSeenChangelog ?? this.lastSeenChangelog,
     notifications: notifications ?? this.notifications,
     providers: providers ?? this.providers,
@@ -64,6 +71,7 @@ class Preferences {
     'scale': scale,
     'sidebarCollapsed': sidebarCollapsed,
     'tvAnimations': tvAnimations,
+    'hideGamesButton': hideGamesButton,
     'lastSeenChangelog': ?lastSeenChangelog,
     'providers': [for (final provider in providers) provider.name],
     'notifications': {
@@ -98,6 +106,10 @@ class Preferences {
     if (tvAnimations is! bool) {
       throw const FormatException('Invalid TV animation preference');
     }
+    final hideGamesButton = json['hideGamesButton'] ?? false;
+    if (hideGamesButton is! bool) {
+      throw const FormatException('Invalid game visibility preference');
+    }
     final savedProviders = json['providers'];
     if (savedProviders != null &&
         (savedProviders is! List ||
@@ -131,6 +143,7 @@ class Preferences {
       scale: scale,
       sidebarCollapsed: sidebarCollapsed,
       tvAnimations: tvAnimations,
+      hideGamesButton: hideGamesButton,
       lastSeenChangelog: json['lastSeenChangelog'] is String
           ? json['lastSeenChangelog'] as String
           : null,

@@ -139,6 +139,7 @@ class CatalogTitle {
     required this.kind,
     required this.name,
     this.englishName,
+    this.originalName,
     this.description = '',
     this.englishDescription,
     this.year,
@@ -156,7 +157,7 @@ class CatalogTitle {
   });
   final DateTime? premiere;
   final String id, name, description;
-  final String? englishName, englishDescription, genres, country;
+  final String? englishName, originalName, englishDescription, genres, country;
   final String? englishGenres, englishCountry, imdbId;
   final int? runtimeMinutes;
   final CatalogKind kind;
@@ -164,7 +165,11 @@ class CatalogTitle {
   final double? rating;
   final Uri? poster, posterFallback;
   final CatalogTrailer? trailer;
-  String title(bool english) => (english ? englishName : null) ?? name;
+  String title(bool english) {
+    if (!english && kind == CatalogKind.games) return originalName ?? name;
+    return (english ? englishName : null) ?? name;
+  }
+
   static final _cyrillic = RegExp(r'[А-Яа-яЁё]');
   static String? _nonRussian(String? value) =>
       value == null || value.trim().isEmpty || _cyrillic.hasMatch(value)
@@ -192,6 +197,7 @@ class CatalogTitle {
     kind: kind,
     name: name,
     englishName: englishName,
+    originalName: originalName,
     description: description,
     englishDescription: englishDescription ?? this.englishDescription,
     year: year ?? this.year,

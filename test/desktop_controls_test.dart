@@ -317,6 +317,41 @@ void main() {
     },
   );
 
+  testWidgets('settings About expands left while the icon stays anchored', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      FreeSceneApp(
+        initialPreferences: Preferences(),
+        savePreferences: (_) async {},
+        catalogRepository: DemoCatalog(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('sidebar-settings')));
+    await tester.pumpAndSettle();
+    final about = find.byKey(const ValueKey('settings-about'));
+    final icon = find.descendant(of: about, matching: find.byType(Icon));
+    final closed = tester.getRect(about);
+    final center = tester.getCenter(icon);
+    expect(closed.size, const Size.square(44));
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    await mouse.moveTo(center);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(about).left, lessThan(closed.left));
+    expect(tester.getRect(about).right, closed.right);
+    expect(tester.getCenter(icon), center);
+    expect(
+      tester.getRect(find.text('О приложении...')).right,
+      lessThan(center.dx),
+    );
+    await mouse.removePointer();
+    await tester.pumpAndSettle();
+    expect(tester.getRect(about), closed);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('desktop animation segments persist and apply immediately', (
     tester,
   ) async {
