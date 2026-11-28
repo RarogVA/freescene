@@ -269,6 +269,9 @@ static NSWindow *FSCreatePlayerWindow(void) {
            !s.window.attachedSheet && !NSApp.modalWindow &&
            [s.providerView.fullscreen exitFromWindow:event.window])return nil;
         if(event.window!=s.window)return event;
+        if(s.providerView && (event.type==NSEventTypeMouseMoved || event.type==NSEventTypeLeftMouseDown ||
+           event.type==NSEventTypeScrollWheel || event.type==NSEventTypeKeyDown))
+            [s.providerView showControls];
         if(!s.providerView && event.type==NSEventTypeKeyDown && (event.keyCode==123 || event.keyCode==124) &&
            !(event.modifierFlags & (NSEventModifierFlagCommand|NSEventModifierFlagControl|NSEventModifierFlagOption|NSEventModifierFlagShift)) &&
            s.window.isKeyWindow && !s.window.attachedSheet && !NSApp.modalWindow &&

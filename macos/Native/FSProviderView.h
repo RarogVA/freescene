@@ -43,11 +43,15 @@ typedef NS_ENUM(NSInteger, FSWebPlayerStatus) {
 @property NSUInteger loadGeneration;
 @property NSTimeInterval loadStarted;
 @property(nullable) FSWebFullscreen *fullscreen;
+@property(nullable) NSTrackingArea *pointerTracking;
+@property NSDate *lastActivity;
 - (instancetype)initWithURL:(NSURL *)url frame:(NSRect)frame;
 - (instancetype)initWithURL:(NSURL *)url frame:(NSRect)frame player:(NSInteger)player episodes:(NSArray<NSDictionary *> *)episodes;
 - (instancetype)initWithURL:(NSURL *)url frame:(NSRect)frame player:(NSInteger)player episodes:(NSArray<NSDictionary *> *)episodes context:(nullable FSWebPlaybackContext *)context;
 - (void)applyAppearance;
 - (void)selectHistoryEpisode;
+- (void)showControls;
+- (void)hideControls;
 - (void)stop;
 @end
 
@@ -82,7 +86,7 @@ typedef NS_ENUM(NSInteger, FSWebPlayerStatus) {
     config.mediaTypesRequiringUserActionForPlayback=WKAudiovisualMediaTypeNone;
     config.preferences.javaScriptCanOpenWindowsAutomatically=NO;
     config.preferences.elementFullscreenEnabled=YES;
-    WKWebView *web=[[WKWebView alloc] initWithFrame:NSMakeRect(0,112,frame.size.width,MAX(0,frame.size.height-112)) configuration:config];
+    WKWebView *web=[[WKWebView alloc] initWithFrame:self.bounds configuration:config];
     self.web=web;
     self.fullscreen=[[FSWebFullscreen alloc] initWithWebView:web container:self];
     web.underPageBackgroundColor=NSColor.blackColor;
@@ -94,6 +98,7 @@ typedef NS_ENUM(NSInteger, FSWebPlayerStatus) {
     self.toolbar=[[NSView alloc] initWithFrame:NSMakeRect(0,0,frame.size.width,112)];
     self.toolbar.wantsLayer=YES; self.toolbar.autoresizingMask=NSViewWidthSizable;
     [self addSubview:self.toolbar];
+    self.lastActivity=NSDate.date;
     self.message=[NSTextField labelWithString:@""]; self.message.font=FSFont(12); self.message.maximumNumberOfLines=2;
     self.message.lineBreakMode=NSLineBreakByTruncatingTail;
     self.retryButton=[FSRoundButton new]; self.retryButton.target=self; self.retryButton.action=@selector(retry:);
@@ -122,6 +127,7 @@ typedef NS_ENUM(NSInteger, FSWebPlayerStatus) {
       [upper.widthAnchor constraintEqualToAnchor:stack.widthAnchor],[lower.widthAnchor constraintEqualToAnchor:stack.widthAnchor]]];
     __weak FSProviderView *playbackOwner=self;
     self.playbackTimer=[NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *timer){[playbackOwner updatePlaybackControls];}];
+    [self layoutPlayerViews];
     [self applyAppearance];
     if(context.contentRules.length) {
         self.playerStatus=FSWebLoading;
@@ -136,9 +142,50 @@ typedef NS_ENUM(NSInteger, FSWebPlayerStatus) {
     } else {self.contentRulesReady=YES;[self retry:nil];}
     return self;
 }
+- (void)layoutPlayerViews {
+    NSRect bounds=self.bounds;
+    CGFloat inset=self.toolbar.hidden ? 0 : 112;
+    NSRect video=NSMakeRect(0,inset,bounds.size.width,MAX(0,bounds.size.height-inset));
+    self.web.frame=video;
+    self.loadingCover.frame=video;
+    self.toolbar.frame=NSMakeRect(0,0,bounds.size.width,112);
+}
+- (void)showControls {
+    self.lastActivity=NSDate.date;
+    if(self.toolbar.hidden) {
+        self.toolbar.hidden=NO;
+        [self layoutPlayerViews];
+    }
+}
+- (void)hideControls {
+    if(self.toolbar.hidden) return;
+    self.toolbar.hidden=YES;
+    [self layoutPlayerViews];
+}
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    // WKWebView consumes pointer movement over the video. The window must
+    // deliver those events to this view's tracking area so hidden controls
+    // can wake without a click.
+    self.window.acceptsMouseMovedEvents=YES;
+}
+- (void)updateTrackingAreas {
+    [super updateTrackingAreas];
+    if(self.pointerTracking)[self removeTrackingArea:self.pointerTracking];
+    self.pointerTracking=[[NSTrackingArea alloc] initWithRect:self.bounds
+        options:NSTrackingMouseMoved|NSTrackingMouseEnteredAndExited|NSTrackingActiveInKeyWindow|NSTrackingInVisibleRect
+        owner:self userInfo:nil];
+    [self addTrackingArea:self.pointerTracking];
+}
+- (void)mouseMoved:(NSEvent *)event { [self showControls]; }
+- (void)mouseEntered:(NSEvent *)event { [self showControls]; }
 - (void)setPlayerStatus:(FSWebPlayerStatus)status {
+    BOOL changed=_playerStatus!=status;
     _playerStatus = status;
     [self updateStatusText];
+    if(!changed) return;
+    if(status==FSWebReady) self.lastActivity=NSDate.date;
+    else if(status!=FSWebBuffering) [self showControls];
 }
 - (void)updateStatusText {
     switch (self.playerStatus) {
@@ -171,6 +218,7 @@ typedef NS_ENUM(NSInteger, FSWebPlayerStatus) {
     [self.retryButton applyAppearance];
 }
 - (void)retry:(nullable id)sender {
+    [self showControls];
     [self.watchedClock sample:NO at:NSProcessInfo.processInfo.systemUptime];[self.watchLaunch sample:NO at:NSProcessInfo.processInfo.systemUptime];
     if(self.selectsPlayer && !self.contentRulesReady) return;
     self.playerStatus=FSWebLoading;
@@ -201,14 +249,17 @@ typedef NS_ENUM(NSInteger, FSWebPlayerStatus) {
     }];
 }
 - (void)chooseEpisode:(id)sender {
+    [self showControls];
     NSMenu *menu=[NSMenu new];
     for(NSUInteger i=0;i<self.episodes.count;i++) {
         NSDictionary *episode=self.episodes[i];NSMenuItem *item=[menu addItemWithTitle:episode[@"title"] ?: @"" action:@selector(episodeChanged:) keyEquivalent:@""];
         item.target=self;item.tag=i;item.state=[episode[@"url"] isEqual:self.source.absoluteString] ? NSControlStateValueOn : NSControlStateValueOff;
     }
     FSPopUpAboveLeft(menu,self.episodesButton);
+    [self showControls];
 }
 - (void)chooseScale:(NSButton *)sender {
+    [self showControls];
     NSMenu *menu=[NSMenu new];menu.font=FSFont(13);
     NSArray<NSString *> *labels=FSPlayerScaleLabels(fsEnglish);
     for(NSInteger i=0;i<labels.count;i++) {
@@ -216,6 +267,7 @@ typedef NS_ENUM(NSInteger, FSWebPlayerStatus) {
         item.target=self;item.tag=i;item.state=i==self.scaleMode ? NSControlStateValueOn : NSControlStateValueOff;
     }
     FSPopUpAboveLeft(menu,sender);
+    [self showControls];
 }
 - (void)scaleChanged:(NSMenuItem *)item {
     if(item.tag<FSPlayerScaleFit || item.tag>FSPlayerScaleStretch) return;
@@ -274,9 +326,10 @@ typedef NS_ENUM(NSInteger, FSWebPlayerStatus) {
 - (void)togglePlayback:(id)sender { [self sendAction:@"toggle" value:nil]; }
 - (void)skipBack:(id)sender { [self sendAction:@"skip" value:@(-10)]; }
 - (void)skipForward:(id)sender { [self sendAction:@"skip" value:@10]; }
-- (void)seek:(id)sender { [self sendAction:@"seek" value:@(self.position.doubleValue*[self.playbackState[@"duration"] doubleValue])]; }
+- (void)seek:(id)sender { [self showControls]; [self sendAction:@"seek" value:@(self.position.doubleValue*[self.playbackState[@"duration"] doubleValue])]; }
 - (void)toggleFullscreen:(id)sender { [self.window toggleFullScreen:nil]; }
 - (void)toggleNative:(id)sender {
+    [self showControls];
     self.nativeControls=!self.nativeControls;[self sendAction:@"native" value:@(self.nativeControls)];
     [self.nativeButton symbol:self.nativeControls ? @"slider.horizontal.3" : @"rectangle.bottomthird.inset.filled" label:fsEnglish ? @"Provider controls / FreeScene controls" : @"Управление провайдера / FreeScene"];
 }
@@ -285,6 +338,7 @@ typedef NS_ENUM(NSInteger, FSWebPlayerStatus) {
 - (void)selectAudio:(NSMenuItem *)sender { [self sendAction:@"audio" value:@(sender.tag)]; }
 - (void)providerAudio:(id)sender { if(self.nativeControls)[self toggleNative:sender]; }
 - (void)showAudio:(id)sender {
+    [self showControls];
     NSMenu *menu=[NSMenu new];menu.font=FSFont(13);
     NSArray *tracks=[self.playbackState[@"audio"] isKindOfClass:NSArray.class] ? self.playbackState[@"audio"] : @[];
     for(NSUInteger i=0;i<MIN(tracks.count,32);i++) {
@@ -302,6 +356,7 @@ typedef NS_ENUM(NSInteger, FSWebPlayerStatus) {
     NSMenuItem *mute=[menu addItemWithTitle:fsEnglish ? @"Mute / unmute" : @"Выключить / включить звук" action:@selector(mute:) keyEquivalent:@""];mute.target=self;
     NSMenuItem *volume=[NSMenuItem new];NSSlider *slider=[NSSlider sliderWithValue:[self.playbackState[@"volume"] doubleValue] minValue:0 maxValue:1 target:self action:@selector(volume:)];slider.frame=NSMakeRect(12,0,150,30);slider.continuous=YES;slider.trackFillColor=FSThemeAccent(fsDark);[slider setAccessibilityLabel:fsEnglish ? @"Volume" : @"Громкость"];
     NSView *view=[[NSView alloc] initWithFrame:NSMakeRect(0,0,174,30)];[view addSubview:slider];volume.view=view;[menu addItem:volume];FSPopUpAboveLeft(menu,self.audioButton);
+    [self showControls];
 }
 - (void)updatePlaybackControls {
     BOOL ready=self.lastPlaybackReport>0 && NSProcessInfo.processInfo.systemUptime-self.lastPlaybackReport<3;
@@ -318,6 +373,9 @@ typedef NS_ENUM(NSInteger, FSWebPlayerStatus) {
         [self.watchedClock sample:NO at:NSProcessInfo.processInfo.systemUptime];[self.watchLaunch sample:NO at:NSProcessInfo.processInfo.systemUptime];self.position.busy=NO;
         self.playerStatus=FSWebNeedsControls;
     }
+    BOOL playing=ready && [self.playbackState[@"playing"] boolValue] && ![self.playbackState[@"paused"] boolValue] && !buffering;
+    if(!playing) [self showControls];
+    else if(-[self.lastActivity timeIntervalSinceNow]>=3.0) [self hideControls];
 }
 - (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message {
     if(!self.web || ![message.body isKindOfClass:NSDictionary.class])return;

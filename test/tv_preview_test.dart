@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:freescene/android/android_app.dart';
 import 'package:freescene/android/android_runtime.dart';
+import 'package:freescene/android/android_updates.dart';
 import 'package:freescene/android/remote_focus.dart';
 import 'package:freescene/android/tv_widgets.dart';
 import 'package:freescene/catalog/catalog_models.dart';
@@ -575,6 +576,21 @@ void main() {
       expect(control('about-brand'), findsOneWidget);
     },
   );
+
+  testWidgets('TV settings opens About from the desktop-style header action', (
+    tester,
+  ) async {
+    await launch(tester);
+    await activate(tester, 'settings');
+    final about = control('settings-about');
+    expect(about, findsOneWidget);
+    expect(find.text('О приложении...'), findsOneWidget);
+    expect(control('about'), findsNothing);
+    expect(tester.getRect(about).top, lessThan(120));
+    await activate(tester, 'settings-about');
+    expect(find.byType(AndroidAboutDialog), findsOneWidget);
+    expect(find.byKey(const ValueKey('android-about-check')), findsOneWidget);
+  });
 
   testWidgets('TV motion and theme persist; icon follows theme after restart', (
     tester,

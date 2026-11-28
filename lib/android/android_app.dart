@@ -2337,6 +2337,28 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
                 ),
               ),
             ),
+            if (widget.runtime.tv) ...[
+              const SizedBox(width: 16),
+              RemoteButton(
+                key: const ValueKey('settings-about'),
+                id: 'settings-about',
+                focus: remote,
+                onPressed: () => unawaited(about()),
+                radius: 24,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 12,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(tr('О приложении...', 'About...')),
+                    const SizedBox(width: 8),
+                    const Icon(Icons.info_outline, size: 20),
+                  ],
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -2486,16 +2508,18 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
                   ),
                 ),
               ),
-              const SizedBox(height: 16),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: button(
-                  'about',
-                  tr('О приложении', 'About'),
-                  () => unawaited(about()),
-                  icon: Icons.info_outline,
+              if (!widget.runtime.tv) ...[
+                const SizedBox(height: 16),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: button(
+                    'about',
+                    tr('О приложении', 'About'),
+                    () => unawaited(about()),
+                    icon: Icons.info_outline,
+                  ),
                 ),
-              ),
+              ],
             ],
           ),
         ),
