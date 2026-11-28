@@ -179,11 +179,17 @@ typedef NS_ENUM(NSInteger, FSWebPlayerStatus) {
 }
 - (void)mouseMoved:(NSEvent *)event { [self showControls]; }
 - (void)mouseEntered:(NSEvent *)event { [self showControls]; }
+- (BOOL)webIsInline {
+    if(!self.web) return YES;
+    // Native tests replace the WebKit view with a script spy.
+    if(![self.web isKindOfClass:NSView.class]) return YES;
+    return self.web.window==self.window;
+}
 - (void)setPlayerStatus:(FSWebPlayerStatus)status {
     BOOL changed=_playerStatus!=status;
     _playerStatus = status;
     [self updateStatusText];
-    if(!changed) return;
+    if(!changed || ![self webIsInline]) return;
     if(status==FSWebReady) self.lastActivity=NSDate.date;
     else if(status!=FSWebBuffering) [self showControls];
 }
@@ -373,6 +379,9 @@ typedef NS_ENUM(NSInteger, FSWebPlayerStatus) {
         [self.watchedClock sample:NO at:NSProcessInfo.processInfo.systemUptime];[self.watchLaunch sample:NO at:NSProcessInfo.processInfo.systemUptime];self.position.busy=NO;
         self.playerStatus=FSWebNeedsControls;
     }
+    // WebKit fullscreen moves the view into another window. Hide/show actions
+    // must not resize it there; the next tick after it returns restores state.
+    if(![self webIsInline]) return;
     BOOL playing=ready && [self.playbackState[@"playing"] boolValue] && ![self.playbackState[@"paused"] boolValue] && !buffering;
     if(!playing) [self showControls];
     else if(-[self.lastActivity timeIntervalSinceNow]>=3.0) [self hideControls];
