@@ -325,8 +325,7 @@ class _FreeSceneAppState extends State<FreeSceneApp>
   List<CatalogKind> get _catalogKinds => [
     CatalogKind.movies,
     CatalogKind.series,
-    if (_preferences.providers.any((p) => p.descriptor?.gameCatalog == true))
-      CatalogKind.games,
+    if (_preferences.showGames) CatalogKind.games,
   ];
 
   Widget _catalogSwitch() => CatalogKindSwitch(
@@ -702,10 +701,7 @@ class _FreeSceneAppState extends State<FreeSceneApp>
     final changedUI =
         _preferences.language != value.language ||
         _preferences.appearance != value.appearance;
-    final leaveGames =
-        changedProviders &&
-        _lastCatalogPage == _Page.games &&
-        !value.providers.any((p) => p.descriptor?.gameCatalog == true);
+    final leaveGames = _lastCatalogPage == _Page.games && !value.showGames;
     setState(() {
       _preferences = value;
       if (leaveGames) {
@@ -714,12 +710,12 @@ class _FreeSceneAppState extends State<FreeSceneApp>
       }
     });
     _catalog?.setEnglish(value.english);
-    if (changedProviders && _catalog != null) {
-      if (leaveGames) {
-        _catalog!.back();
+    if (_catalog case final catalog?) {
+      if (leaveGames) catalog.back();
+      if (changedProviders) {
+        unawaited(catalog.configureProviders(value.providers));
       }
-      unawaited(_catalog!.configureProviders(value.providers));
-      if (leaveGames) unawaited(_catalog!.browse(kind: CatalogKind.movies));
+      if (leaveGames) unawaited(catalog.browse(kind: CatalogKind.movies));
     }
     if (changedUI && widget.nativeService != null) {
       unawaited(
@@ -1112,6 +1108,13 @@ class _FreeSceneAppState extends State<FreeSceneApp>
             onPressed: () => _selectPage(_lastCatalogPage),
             icon: Icons.arrow_back_rounded,
           ),
+          trailing: DesktopActionButton(
+            key: const ValueKey('settings-about'),
+            label: text('О приложении...', 'About...'),
+            icon: AppIcons.info,
+            iconAlignment: IconAlignment.end,
+            onPressed: _showAbout,
+          ),
           title: Text(
             text('Настройки', 'Settings'),
             key: const ValueKey('settings-title'),
@@ -1187,35 +1190,32 @@ class _FreeSceneAppState extends State<FreeSceneApp>
                         ),
                       ),
                     ),
-                    _settingControl(
-                      text('Анимации', 'Animations'),
-                      SegmentedButton<bool>(
-                        key: const ValueKey('settings-animations'),
-                        segments: [
-                          for (final enabled in [true, false])
-                            ButtonSegment(
-                              value: enabled,
-                              tooltip: enabled
-                                  ? text(
-                                      'Включить анимации',
-                                      'Enable animations',
-                                    )
-                                  : text(
-                                      'Отключить анимации',
-                                      'Disable animations',
-                                    ),
-                              label: Text(
-                                enabled
-                                    ? text('Вкл.', 'On')
-                                    : text('Выкл.', 'Off'),
-                                key: ValueKey('settings-animations-$enabled'),
-                              ),
-                            ),
-                        ],
-                        selected: {_preferences.tvAnimations},
-                        onSelectionChanged: (value) => _update(
-                          _preferences.copyWith(tvAnimations: value.single),
-                        ),
+                    _toggleSetting(
+                      label: text('Анимации', 'Animations'),
+                      id: 'settings-animations',
+                      value: _preferences.tvAnimations,
+                      onTooltip: text('Включить анимации', 'Enable animations'),
+                      offTooltip: text(
+                        'Отключить анимации',
+                        'Disable animations',
+                      ),
+                      onChanged: (enabled) =>
+                          _update(_preferences.copyWith(tvAnimations: enabled)),
+                    ),
+                    _toggleSetting(
+                      label: text('Скрывать кнопку игр', 'Hide Games button'),
+                      id: 'settings-hide-games',
+                      value: _preferences.hideGamesButton,
+                      onTooltip: text(
+                        'Скрывать кнопку игр',
+                        'Hide Games button',
+                      ),
+                      offTooltip: text(
+                        'Показывать кнопку игр',
+                        'Show Games button',
+                      ),
+                      onChanged: (enabled) => _update(
+                        _preferences.copyWith(hideGamesButton: enabled),
                       ),
                     ),
                     _settingControl(
@@ -1275,10 +1275,18 @@ class _FreeSceneAppState extends State<FreeSceneApp>
                       ),
                     Padding(
                       padding: const EdgeInsets.all(8),
-                      child: Text(
-                        text(
-                          'Системные баннеры со звуком',
-                          'System banners with sound',
+                      child: FilledButton.icon(
+                        onPressed: widget.nativeService == null
+                            ? null
+                            : () => widget.nativeService!.call(
+                                'requestAppPermissions',
+                              ),
+                        icon: const Icon(Icons.admin_panel_settings_outlined),
+                        label: Text(
+                          text(
+                            'Перезапросить разрешения',
+                            'Request permissions again',
+                          ),
                         ),
                       ),
                     ),
@@ -1356,36 +1364,34 @@ class _FreeSceneAppState extends State<FreeSceneApp>
           );
         },
       ),
-      const SizedBox(height: 16),
-      Align(
-        alignment: Alignment.centerLeft,
-        child: FilledButton.icon(
-          onPressed: widget.nativeService == null
-              ? null
-              : () => widget.nativeService!.call('requestAppPermissions'),
-          icon: const Icon(Icons.admin_panel_settings_outlined),
-          style: _aboutActionStyle(),
-          label: Text(
-            text('Перезапросить разрешения', 'Request permissions again'),
-          ),
-        ),
-      ),
-      const SizedBox(height: 8),
-      Align(
-        alignment: Alignment.centerLeft,
-        child: FilledButton.icon(
-          onPressed: _showAbout,
-          style: _aboutActionStyle(),
-          icon: const Icon(Icons.info_outline),
-          label: Text(text('О приложении', 'About')),
-        ),
-      ),
     ],
   );
 
-  ButtonStyle _aboutActionStyle() => FreeSceneTheme.aboutActionStyle(
-    dark: _preferences.appearance == AppAppearance.dark,
-    minimumWidth: 300,
+  Widget _toggleSetting({
+    required String label,
+    required String id,
+    required bool value,
+    required String onTooltip,
+    required String offTooltip,
+    required ValueChanged<bool> onChanged,
+  }) => _settingControl(
+    label,
+    SegmentedButton<bool>(
+      key: ValueKey(id),
+      segments: [
+        for (final enabled in [true, false])
+          ButtonSegment(
+            value: enabled,
+            tooltip: enabled ? onTooltip : offTooltip,
+            label: Text(
+              enabled ? text('Вкл.', 'On') : text('Выкл.', 'Off'),
+              key: ValueKey('$id-$enabled'),
+            ),
+          ),
+      ],
+      selected: {value},
+      onSelectionChanged: (values) => onChanged(values.single),
+    ),
   );
 
   Widget _settingControl(String label, Widget control) => Padding(

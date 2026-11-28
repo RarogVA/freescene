@@ -11,6 +11,7 @@ class DesktopActionButton extends StatefulWidget {
     this.selected = false,
     this.alwaysExpanded = false,
     this.revealLabel = true,
+    this.iconAlignment = IconAlignment.start,
     this.size = 44,
     this.glyph,
     super.key,
@@ -21,6 +22,7 @@ class DesktopActionButton extends StatefulWidget {
   final bool selected, alwaysExpanded, revealLabel;
   final double size;
   final Widget? glyph;
+  final IconAlignment iconAlignment;
 
   @override
   State<DesktopActionButton> createState() => _DesktopActionButtonState();
@@ -34,6 +36,8 @@ class _DesktopActionButtonState extends State<DesktopActionButton> {
     final colors = Theme.of(context).colorScheme;
     final expanded =
         widget.alwaysExpanded || (widget.revealLabel && (hovered || focused));
+    final trailingIcon = widget.iconAlignment == IconAlignment.end;
+    final icon = widget.glyph ?? Icon(widget.icon, size: 20);
     final button = FilledButton(
       onPressed: widget.onPressed,
       onHover: (value) => setState(() => hovered = value),
@@ -55,7 +59,7 @@ class _DesktopActionButtonState extends State<DesktopActionButton> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            widget.glyph ?? Icon(widget.icon, size: 20),
+            if (!trailingIcon) icon,
             Flexible(
               child: TweenAnimationBuilder<double>(
                 tween: Tween(end: expanded ? 1 : 0),
@@ -64,12 +68,16 @@ class _DesktopActionButtonState extends State<DesktopActionButton> {
                 builder: (context, value, child) => ClipRect(
                   child: Align(
                     widthFactor: value,
-                    alignment: AlignmentDirectional.centerStart,
+                    alignment: trailingIcon
+                        ? AlignmentDirectional.centerEnd
+                        : AlignmentDirectional.centerStart,
                     child: child,
                   ),
                 ),
                 child: Padding(
-                  padding: const EdgeInsetsDirectional.only(start: 8),
+                  padding: trailingIcon
+                      ? const EdgeInsetsDirectional.only(end: 8)
+                      : const EdgeInsetsDirectional.only(start: 8),
                   child: Text(
                     widget.label,
                     maxLines: 1,
@@ -78,6 +86,7 @@ class _DesktopActionButtonState extends State<DesktopActionButton> {
                 ),
               ),
             ),
+            if (trailingIcon) icon,
           ],
         ),
       ),
