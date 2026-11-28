@@ -143,24 +143,19 @@ typedef NS_ENUM(NSInteger, FSWebPlayerStatus) {
     return self;
 }
 - (void)layoutPlayerViews {
+    // Controls are an overlay: showing or hiding the panel must never resize
+    // or reflow the provider's video.
     NSRect bounds=self.bounds;
-    CGFloat inset=self.toolbar.hidden ? 0 : 112;
-    NSRect video=NSMakeRect(0,inset,bounds.size.width,MAX(0,bounds.size.height-inset));
-    self.web.frame=video;
-    self.loadingCover.frame=video;
+    self.web.frame=bounds;
+    self.loadingCover.frame=bounds;
     self.toolbar.frame=NSMakeRect(0,0,bounds.size.width,112);
 }
 - (void)showControls {
     self.lastActivity=NSDate.date;
-    if(self.toolbar.hidden) {
-        self.toolbar.hidden=NO;
-        [self layoutPlayerViews];
-    }
+    self.toolbar.hidden=NO;
 }
 - (void)hideControls {
-    if(self.toolbar.hidden) return;
     self.toolbar.hidden=YES;
-    [self layoutPlayerViews];
 }
 - (void)viewDidMoveToWindow {
     [super viewDidMoveToWindow];

@@ -23,15 +23,17 @@ int main(int argc,char **argv) { @autoreleasepool {
     // The panel must leave during playback, including when the video lives
     // inside a same-origin or dynamically written iframe.
     assert(!view.toolbar.hidden);
-    assert(fabs(NSHeight(view.web.frame)-(NSHeight(view.bounds)-112))<1);
+    NSRect videoFrame=view.web.frame;
+    assert(NSEqualRects(videoFrame,view.bounds));
     NSDate *idleUntil=[NSDate dateWithTimeIntervalSinceNow:3.6];
     while(idleUntil.timeIntervalSinceNow>0)[NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.02]];
     assert(view.toolbar.hidden);
-    assert(fabs(NSHeight(view.web.frame)-NSHeight(view.bounds))<1);
+    // The panel is an overlay. Hiding it must not move or resize the video.
+    assert(NSEqualRects(view.web.frame,videoFrame));
     NSEvent *motion=[NSEvent mouseEventWithType:NSEventTypeMouseMoved location:NSMakePoint(20,20) modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:window.windowNumber context:nil eventNumber:0 clickCount:0 pressure:0];
     [view mouseMoved:motion];
     assert(!view.toolbar.hidden);
-    assert(fabs(NSHeight(view.web.frame)-(NSHeight(view.bounds)-112))<1);
+    assert(NSEqualRects(view.web.frame,videoFrame));
     view.position.doubleValue=0.5;[view seek:nil];assert(until(^BOOL{return [view.playbackState[@"position"] doubleValue]>=90;}));
     [view togglePlayback:nil];assert(until(^BOOL{return [view.playbackState[@"paused"] boolValue];}));
     // A paused player keeps the native panel reachable for resume.
@@ -61,5 +63,5 @@ int main(int argc,char **argv) { @autoreleasepool {
         }
     }
     [view stop];assert(!view.web && !view.playbackTimer);[window orderOut:nil];
-    puts("WebKit controls: playback, iframe videos, idle panel, seek, pause, volume, provider fallback, label, responsive native layout and teardown passed");
+    puts("WebKit controls: playback, iframe videos, overlay idle panel, seek, pause, volume, provider fallback, label, responsive native layout and teardown passed");
 }return 0;}
