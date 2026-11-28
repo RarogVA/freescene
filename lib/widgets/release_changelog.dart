@@ -11,7 +11,7 @@ class ReleaseChangelog extends StatelessWidget {
     super.key,
   });
 
-  static const version = '2.0.4';
+  static const version = '2.0.5';
   final bool english, tv, mobile;
 
   @override
@@ -19,44 +19,37 @@ class ReleaseChangelog extends StatelessWidget {
     final title = Theme.of(context).textTheme;
     final entries = [
       (
-        Icons.audiotrack_outlined,
+        Icons.add_rounded,
         english
-            ? 'With English selected in FreeScene, the player prefers English audio, then a track marked as original. You can still choose another track.'
-            : 'Если в FreeScene выбран английский язык, плеер предпочитает английскую дорожку, а затем оригинальную. Дорожку можно сменить вручную.',
+            ? 'An orange plus in Favorites and Queue marks a film, season or episode newly available on trackers. It clears in both lists when the new source appears on the title page.'
+            : 'Оранжевый плюс в «Избранном» и «Очереди» означает, что на трекерах появился фильм, сезон или серия. Плюс исчезнет в обоих списках, когда новая раздача появится в открытой карточке.',
       ),
       (
-        Icons.translate_rounded,
+        Icons.search_rounded,
         english
-            ? 'Player controls, menus and torrent status follow the app language. Title pages show English genres and descriptions when available.'
-            : 'Кнопки и меню плеера, а также статус торрента учитывают язык приложения. В английском режиме карточки показывают жанры и доступные описания на английском.',
+            ? 'Search filters out sources dated before the premiere, so an older series with the same name is easier to distinguish.'
+            : 'Поиск отсеивает источники с датой раньше премьеры. Так серии старого одноимённого сериала не попадут в карточку нового.',
+      ),
+      (
+        Icons.check_rounded,
+        english
+            ? 'You can clear a manual Watched mark from the tile menu. Individual sources keep their own watched status.'
+            : 'Ручную отметку «Просмотрено» можно снять через меню плитки. У отдельных источников сохраняются свои отметки.',
       ),
       if (!tv && !mobile)
         (
-          Icons.movie_outlined,
+          Icons.videogame_asset_outlined,
           english
-              ? 'Title pages and search results now follow the TV layout. Hover over a result to watch or download. Season and episode filters appear below the result count.'
-              : 'Карточки и список найденного оформлены в стиле ТВ. Наведите курсор на результат, чтобы посмотреть или скачать. Фильтры сезона и серии находятся под счётчиком результатов.',
+              ? 'Games appears on the home screen when at least one game provider is enabled.'
+              : 'Раздел «Игры» появляется на главной, когда включён хотя бы один игровой провайдер.',
         ),
       if (!tv && !mobile)
         (
-          Icons.favorite_outline,
+          Icons.video_library_outlined,
           english
-              ? 'Posters show watched, favorite and queue status. Right-click or press and hold to manage these from the tile menu.'
-              : 'На постерах видны отметки просмотра, избранного и очереди. Для действий с плиткой откройте меню правым кликом или долгим нажатием.',
+              ? 'The Dock lists the player as a separate window. Select it to return to the video where you left off.'
+              : 'Плеер появился в списке окон FreeScene в Dock. Выберите его, чтобы вернуться к открытому видео.',
         ),
-      if (tv)
-        (
-          Icons.live_tv_outlined,
-          english
-              ? 'The Play button appears when a search result receives focus. Pressing and holding a tile shows the hold animation again.'
-              : 'Кнопка воспроизведения появляется при фокусе на результате поиска. При удержании плитки снова видна анимация.',
-        ),
-      (
-        Icons.delete_outline_rounded,
-        english
-            ? 'The dialogs for deleting history entries and downloads now use matching buttons. Cancel receives focus first.'
-            : 'Окна удаления записей истории и загрузок получили единые кнопки. При открытии выбрана «Отмена».',
-      ),
     ];
     return AlertDialog(
       scrollable: true,
