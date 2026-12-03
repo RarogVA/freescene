@@ -11,32 +11,35 @@ class ReleaseChangelog extends StatelessWidget {
     super.key,
   });
 
-  static const version = '2.0.6';
+  static const version = '2.0.7';
   final bool english, tv, mobile;
 
   @override
   Widget build(BuildContext context) {
     final title = Theme.of(context).textTheme;
     final entries = [
-      if (!tv && !mobile) ...[
+      (
+        Icons.search_rounded,
+        english
+            ? (mobile || tv
+                  ? 'One search now finds films and series together.'
+                  : 'One search now finds films, series and games together.')
+            : (mobile || tv
+                  ? 'Один запрос теперь находит фильмы и сериалы вместе.'
+                  : 'Один запрос теперь находит фильмы, сериалы и игры вместе.'),
+      ),
+      (
+        Icons.sell_outlined,
+        english
+            ? 'Cards show the year on the left and a colour-coded title type on the right.'
+            : 'На карточках слева показан год, а справа — тип с цветной меткой.',
+      ),
+      if (!tv && !mobile)
         (
-          Icons.videogame_asset_outlined,
+          Icons.tune_rounded,
           english
-              ? 'Game titles keep their original spelling in the Russian interface. To show only Movies and Series on Home, turn on Hide Games button in Settings → Appearance.'
-              : 'В русском интерфейсе названия игр показываются в оригинале. Чтобы на главной остались только «Фильмы» и «Сериалы», включите «Скрывать кнопку игр» в настройках интерфейса.',
-        ),
-        (
-          Icons.info_outline,
-          english
-              ? 'Open About from the round button at the top right of Settings. Request permissions again is now under Notifications.'
-              : 'Кнопка «О приложении...» теперь в правом верхнем углу настроек. Повторно запросить разрешения можно внизу блока «Уведомления».',
-        ),
-      ] else
-        (
-          Icons.desktop_mac_outlined,
-          english
-              ? 'This release updates the game catalog and Settings on macOS.'
-              : 'В этой версии обновлены каталог игр и настройки FreeScene для macOS.',
+              ? 'Appearance settings use purple switches. In Downloads, a rounded highlight follows the selected limit and keyboard focus.'
+              : 'В разделе «Интерфейс» у переключателей фиолетовый акцент. В «Загрузках» у выбранного лимита и фокуса клавиатуры одинаковое скругление.',
         ),
     ];
     return AlertDialog(
