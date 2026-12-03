@@ -80,8 +80,20 @@ void main() {
         await changeSetting('provider-demo');
         await changeSetting('provider-demo');
         expect(games, findsNothing);
+        final search = find.byKey(const ValueKey('catalog-search'));
+        await tester.enterText(search, 'Демонстрация');
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pumpAndSettle();
+        Finder result(CatalogKind kind) =>
+            find.byKey(ValueKey('title-${kind.name}-demo:${kind.name}:1'));
+        expect(result(CatalogKind.movies), findsOneWidget);
+        expect(result(CatalogKind.series), findsOneWidget);
+        expect(result(CatalogKind.games), findsNothing);
         await changeSetting('settings-hide-games-false');
-        expect(games, findsOneWidget);
+        expect(result(CatalogKind.games), findsOneWidget);
+        await changeSetting('settings-hide-games-true');
+        expect(result(CatalogKind.games), findsNothing);
+        expect(result(CatalogKind.movies), findsOneWidget);
         await tester.pumpWidget(const SizedBox());
       },
     );

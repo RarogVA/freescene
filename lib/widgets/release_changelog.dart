@@ -11,7 +11,7 @@ class ReleaseChangelog extends StatelessWidget {
     super.key,
   });
 
-  static const version = '2.0.7';
+  static const version = '2.0.8';
   final bool english, tv, mobile;
 
   @override
@@ -21,25 +21,22 @@ class ReleaseChangelog extends StatelessWidget {
       (
         Icons.search_rounded,
         english
-            ? (mobile || tv
-                  ? 'One search now finds films and series together.'
-                  : 'One search now finds films, series and games together.')
-            : (mobile || tv
-                  ? 'Один запрос теперь находит фильмы и сериалы вместе.'
-                  : 'Один запрос теперь находит фильмы, сериалы и игры вместе.'),
-      ),
-      (
-        Icons.sell_outlined,
-        english
-            ? 'Cards show the year on the left and a colour-coded title type on the right.'
-            : 'На карточках слева показан год, а справа — тип с цветной меткой.',
+            ? 'The first matching titles appear as soon as a catalogue responds. Other results join them as they arrive.'
+            : 'Первые карточки появляются, как только ответит один из каталогов. Остальные результаты добавляются по мере загрузки.',
       ),
       if (!tv && !mobile)
         (
-          Icons.tune_rounded,
+          Icons.sports_esports_outlined,
           english
-              ? 'Appearance settings use purple switches. In Downloads, a rounded highlight follows the selected limit and keyboard focus.'
-              : 'В разделе «Интерфейс» у переключателей фиолетовый акцент. В «Загрузках» у выбранного лимита и фокуса клавиатуры одинаковое скругление.',
+              ? 'Hiding Games in Settings also excludes games from search.'
+              : 'Если скрыть игры в настройках, поиск будет искать только фильмы и сериалы.',
+        ),
+      if (!tv && !mobile)
+        (
+          Icons.keyboard_return_rounded,
+          english
+              ? 'Search starts sooner after typing. Pressing Enter keeps results that have already arrived for the same query.'
+              : 'Поиск начинается быстрее после ввода. Нажатие Enter сохраняет уже найденные карточки для того же запроса.',
         ),
     ];
     return AlertDialog(

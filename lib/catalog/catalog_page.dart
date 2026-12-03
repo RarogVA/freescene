@@ -377,7 +377,7 @@ class CatalogPageView extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _listingToolbar(context),
-        if (controller.loading)
+        if (controller.loading && controller.items.isEmpty)
           const Expanded(child: Center(child: CircularProgressIndicator()))
         else
           Expanded(
@@ -461,29 +461,35 @@ class CatalogPageView extends StatelessWidget {
                             crossAxisSpacing: 20,
                             mainAxisSpacing: 20,
                           ),
-                      delegate: SliverChildBuilderDelegate((_, index) {
-                        final item = controller.items[index];
-                        return CatalogTile(
-                          key: controller.search.isEmpty
-                              ? ValueKey('title-${item.id}')
-                              : ValueKey('title-${item.kind.name}-${item.id}'),
-                          onTap: () => controller.open(item),
-                          onContextMenu: () => _titleMenu(context, item),
-                          child: PosterCardContent(
-                            title: item,
-                            updateLabel: controller.localCollectionOnly
-                                ? controller.updates?.label(item, english)
-                                : null,
-                            english: english,
-                            favorite:
-                                controller.favorites?.contains(item) ?? false,
-                            queued: controller.queue?.contains(item) ?? false,
-                          ),
-                        );
-                      }, childCount: controller.items.length),
+                      delegate: SliverChildBuilderDelegate(
+                        (_, index) {
+                          final item = controller.items[index];
+                          return CatalogTile(
+                            key: controller.search.isEmpty
+                                ? ValueKey('title-${item.id}')
+                                : searchTileKey(item),
+                            onTap: () => controller.open(item),
+                            onContextMenu: () => _titleMenu(context, item),
+                            child: PosterCardContent(
+                              title: item,
+                              updateLabel: controller.localCollectionOnly
+                                  ? controller.updates?.label(item, english)
+                                  : null,
+                              english: english,
+                              favorite:
+                                  controller.favorites?.contains(item) ?? false,
+                              queued: controller.queue?.contains(item) ?? false,
+                            ),
+                          );
+                        },
+                        childCount: controller.items.length,
+                        findChildIndexCallback: controller.globalSearch
+                            ? searchTileIndex(controller.items)
+                            : null,
+                      ),
                     ),
                   ),
-                  if (controller.loadingMore)
+                  if (controller.loading || controller.loadingMore)
                     const SliverToBoxAdapter(
                       child: Padding(
                         padding: EdgeInsets.all(24),

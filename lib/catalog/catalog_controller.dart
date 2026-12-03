@@ -22,6 +22,7 @@ class CatalogController extends ChangeNotifier {
   CatalogController(
     this.repository, {
     this.createSearchRepository,
+    this._searchGames = true,
     Set<SourceProvider>? enabledProviders,
     this.favorites,
     this.queue,
@@ -42,8 +43,11 @@ class CatalogController extends ChangeNotifier {
   final CatalogRepository Function()? createSearchRepository;
   final _searchRepositories = <CatalogKind, CatalogRepository>{};
   Set<SourceProvider>? _enabledProviders;
+  bool _searchGames;
   bool get searchIncludesGames =>
-      _enabledProviders?.any((p) => p.descriptor?.gameCatalog == true) ?? true;
+      _searchGames &&
+      (_enabledProviders?.any((p) => p.descriptor?.gameCatalog == true) ??
+          true);
 
   CatalogRepository _listingRepository(CatalogKind section) {
     final create = createSearchRepository;
@@ -136,13 +140,20 @@ class CatalogController extends ChangeNotifier {
   Object? detailsError;
   int _generation = 0, _detailsGeneration = 0;
   bool _disposed = false, _refreshListingOnBack = false;
-  Future<void> configureProviders(Set<SourceProvider> enabled) async {
+  Future<void> configureProviders(
+    Set<SourceProvider> enabled, {
+    bool? searchGames,
+  }) async {
+    _searchGames = searchGames ?? _searchGames;
     _enabledProviders = enabled;
     for (final session in [repository, ..._searchRepositories.values]) {
       session.configureProviders(enabled);
     }
     updates?.configure(enabled);
-    if (selected case final title?) {
+    if (!searchIncludesGames &&
+        (kind == CatalogKind.games || selected?.kind == CatalogKind.games)) {
+      await browse(kind: kind == CatalogKind.games ? CatalogKind.movies : kind);
+    } else if (selected case final title?) {
       _refreshListingOnBack = globalSearch;
       await open(title);
     } else if (globalSearch) {
@@ -232,19 +243,34 @@ class CatalogController extends ChangeNotifier {
   Future<void> _loadListing(int generation) async {
     final sections = (_failedKinds.isEmpty ? _nextByKind.keys : _failedKinds)
         .toList();
-    final pages = <CatalogKind, CatalogPage<CatalogTitle>>{};
+    final previous = items;
+    final batches = <CatalogKind, List<CatalogTitle>>{};
     final failures = <CatalogKind, Object>{};
     await Future.wait(
       sections.map((section) async {
+        final start = _nextByKind[section]!;
+        final CatalogPage<CatalogTitle> page;
         try {
-          pages[section] = await _list(
-            section,
-            _nextByKind[section]!,
-            generation,
-          );
+          page = await _list(section, start, generation);
         } catch (e) {
           failures[section] = e;
+          return;
         }
+        if (_disposed || generation != _generation) return;
+        _totalsByKind[section] = page.total;
+        if (page.hasMore && page.next > start) {
+          _nextByKind[section] = page.next;
+        } else {
+          _nextByKind.remove(section);
+        }
+        batches[section] = page.items;
+        total = _totalsByKind.values.fold(0, (sum, n) => sum + n);
+        if (page.items.isEmpty) return;
+        // Rebuild this round in catalogue order as each section arrives.
+        items = _mergeTitles(previous, [
+          for (final section in sections) ?batches[section],
+        ]);
+        if (batches.length + failures.length < sections.length) _changed();
       }),
     );
     if (_disposed || generation != _generation) return;
@@ -252,20 +278,15 @@ class CatalogController extends ChangeNotifier {
       ..clear()
       ..addAll(failures.keys);
     error = failures.values.firstOrNull;
-    final batches = <List<CatalogTitle>>[];
-    for (final section in sections) {
-      final page = pages[section];
-      if (page == null) continue;
-      _totalsByKind[section] = page.total;
-      if (page.hasMore && page.next > _nextByKind[section]!) {
-        _nextByKind[section] = page.next;
-      } else {
-        _nextByKind.remove(section);
-      }
-      batches.add(page.items);
-    }
-    final seen = items.map((title) => (title.kind, title.id)).toSet();
-    final merged = [...items];
+    hasMore = _nextByKind.isNotEmpty;
+  }
+
+  List<CatalogTitle> _mergeTitles(
+    List<CatalogTitle> previous,
+    List<List<CatalogTitle>> batches,
+  ) {
+    final seen = previous.map((title) => (title.kind, title.id)).toSet();
+    final merged = [...previous];
     // Preserve each provider's ranking and show a mix from the first row.
     for (var i = 0; batches.any((batch) => i < batch.length); i++) {
       for (final batch in batches) {
@@ -290,9 +311,7 @@ class CatalogController extends ChangeNotifier {
         return kindOrder == 0 ? a.id.compareTo(b.id) : kindOrder;
       });
     }
-    items = merged;
-    total = _totalsByKind.values.fold(0, (sum, n) => sum + n);
-    hasMore = _nextByKind.isNotEmpty;
+    return merged;
   }
 
   Future<void> browse({
