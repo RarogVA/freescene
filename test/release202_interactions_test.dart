@@ -68,6 +68,25 @@ class InteractionCatalog extends DemoCatalog {
   );
 }
 
+class _SlowSeriesCatalog extends InteractionCatalog {
+  final series = Completer<CatalogPage<CatalogTitle>>();
+  final searched = <CatalogKind>[];
+
+  @override
+  Future<CatalogPage<CatalogTitle>> list(
+    CatalogKind kind, {
+    String search = '',
+    CatalogFilter filter = const CatalogFilter(),
+    int start = 0,
+  }) {
+    if (search.isNotEmpty) {
+      searched.add(kind);
+      if (kind == CatalogKind.series) return series.future;
+    }
+    return super.list(kind, search: search, filter: filter, start: start);
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final messenger =
@@ -156,6 +175,44 @@ void main() {
     tester.widget<OutlinedButton>(control(id)).focusNode!.requestFocus();
     await tester.pumpAndSettle();
   }
+
+  testWidgets('TV keeps focus on an early search result when series arrive', (
+    tester,
+  ) async {
+    size(tester, const Size(1280, 900));
+    final repo = _SlowSeriesCatalog();
+    await tester.pumpWidget(android(repo, tv: true));
+    await tester.pumpAndSettle();
+    await tester.tap(control('search'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('android-search-input')),
+      'Демонстрация',
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(
+      repo.searched,
+      unorderedEquals([CatalogKind.movies, CatalogKind.series]),
+    );
+    const movie = 'title-movies-demo:movies:1';
+    await focus(tester, movie);
+    final node = FocusManager.instance.primaryFocus;
+    expect((node as RemoteFocusNode).id, movie);
+    repo.series.complete(
+      const CatalogPage(
+        items: [
+          CatalogTitle(id: '1', kind: CatalogKind.series, name: 'Демонстрация'),
+        ],
+        total: 1,
+        start: 0,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(control('title-series-1'), findsOneWidget);
+    expect(FocusManager.instance.primaryFocus, same(node));
+    await tester.pumpWidget(const SizedBox());
+  });
 
   for (final width in [320.0, 430.0]) {
     testWidgets(

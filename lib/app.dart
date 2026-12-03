@@ -273,6 +273,7 @@ class _FreeSceneAppState extends State<FreeSceneApp>
         widget.catalogRepository!,
         createSearchRepository: widget.createSearchRepository,
         enabledProviders: _preferences.providers,
+        searchGames: !_preferences.hideGamesButton,
         english: _preferences.english,
         updates: widget.updates,
         favorites: _favorites,
@@ -500,13 +501,15 @@ class _FreeSceneAppState extends State<FreeSceneApp>
 
   void _searchChanged(String value, {bool immediate = false}) {
     _searchDebounce?.cancel();
-    if (_catalog == null || _catalogKind == null) return;
+    final query = value.trim(), catalog = _catalog;
+    if (catalog == null || _catalogKind == null) return;
+    if (query == catalog.search && catalog.error == null) return;
     if (immediate) {
-      unawaited(_catalog!.browse(search: value.trim()));
+      unawaited(catalog.browse(search: query));
     } else {
       _searchDebounce = Timer(
-        const Duration(milliseconds: 350),
-        () => _catalog?.browse(search: value.trim()),
+        const Duration(milliseconds: 250),
+        () => catalog.browse(search: query),
       );
     }
   }
@@ -707,6 +710,7 @@ class _FreeSceneAppState extends State<FreeSceneApp>
     final changedUI =
         _preferences.language != value.language ||
         _preferences.appearance != value.appearance;
+    final changedGameVisibility = _preferences.showGames != value.showGames;
     final leaveGames = _lastCatalogPage == _Page.games && !value.showGames;
     setState(() {
       _preferences = value;
@@ -717,11 +721,14 @@ class _FreeSceneAppState extends State<FreeSceneApp>
     });
     _catalog?.setEnglish(value.english);
     if (_catalog case final catalog?) {
-      if (leaveGames) catalog.back();
-      if (changedProviders) {
-        unawaited(catalog.configureProviders(value.providers));
+      if (changedProviders || changedGameVisibility) {
+        unawaited(
+          catalog.configureProviders(
+            value.providers,
+            searchGames: !value.hideGamesButton,
+          ),
+        );
       }
-      if (leaveGames) unawaited(catalog.browse(kind: CatalogKind.movies));
     }
     if (changedUI && widget.nativeService != null) {
       unawaited(

@@ -237,6 +237,7 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
   late final catalog = CatalogController(
     widget.repository,
     createSearchRepository: widget.createSearchRepository,
+    searchGames: false,
     enabledProviders: preferences.providers.intersection(
       SourceProvider.values.toSet(),
     ),
@@ -442,7 +443,7 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
     if (current is! RemoteFocusNode || current.id != target) {
       remote.restore(target);
     }
-    await catalog.browse(
+    final request = catalog.browse(
       kind: kind,
       favoritesOnly: saved,
       queueOnly: queued,
@@ -454,6 +455,7 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
     if (mounted && gridScroll.hasClients && gridScroll.offset != 0) {
       gridScroll.jumpTo(0);
     }
+    await request;
   }
 
   void home() {
@@ -622,8 +624,9 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
       );
       if (!mounted) return;
       if (result != null && result.trim().isNotEmpty) {
-        await browse(search: result.trim());
-        if (mounted) remote.restore('search');
+        final request = browse(search: result.trim());
+        remote.restore('search');
+        await request;
       }
       return;
     }
@@ -637,8 +640,9 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
       restore: 'search',
     );
     if (mounted && query != null) {
-      await browse(search: query);
-      if (mounted) remote.restore('search');
+      final request = browse(search: query);
+      remote.restore('search');
+      await request;
     }
   }
 
@@ -1816,6 +1820,9 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
                       crossAxisSpacing: gap,
                       mainAxisExtent: height,
                     ),
+                    findChildIndexCallback: catalog.globalSearch
+                        ? searchTileIndex(catalog.items)
+                        : null,
                     itemCount: catalog.items.length,
                     itemBuilder: (context, i) => _poster(catalog.items[i]),
                   );
@@ -1826,7 +1833,7 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
   );
 
   Widget _poster(CatalogTitle title) => RemoteButton(
-    key: ValueKey('title-${title.kind.name}-${title.id}'),
+    key: searchTileKey(title),
     id: 'title-${title.kind.name}-${title.id}',
     focus: remote,
     onPressed: () => open(title),

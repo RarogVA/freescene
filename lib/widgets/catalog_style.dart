@@ -15,6 +15,17 @@ Duration motionDuration(BuildContext context, [int milliseconds = 180]) =>
 double posterCaptionHeight(BuildContext context) =>
     MediaQuery.textScalerOf(context).scale(60) + 28;
 
+ValueKey<String> searchTileKey(CatalogTitle item) =>
+    ValueKey('title-${item.kind.name}-${item.id}');
+
+// Keep a visible tile and its keyboard focus when another section fills in.
+int? Function(Key) searchTileIndex(List<CatalogTitle> items) {
+  final indices = {
+    for (final (index, item) in items.indexed) searchTileKey(item): index,
+  };
+  return (key) => indices[key];
+}
+
 class BrandIcon extends StatelessWidget {
   const BrandIcon({this.size = 52, super.key});
   final double size;
