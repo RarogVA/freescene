@@ -21,17 +21,42 @@ class ProviderSources {
 class CatalogController extends ChangeNotifier {
   CatalogController(
     this.repository, {
+    this.createSearchRepository,
+    Set<SourceProvider>? enabledProviders,
     this.favorites,
     this.queue,
     this.updates,
     this._english = false,
-  }) {
+  }) : _enabledProviders = enabledProviders {
+    if (enabledProviders != null) {
+      repository.configureProviders(enabledProviders);
+    }
     favorites?.addListener(_favoritesChanged);
     queue?.addListener(_queueChanged);
     updates?.addListener(_changed);
     updates?.sync();
   }
   final CatalogRepository repository;
+  // Some providers keep the active query and pagination cursor on the repository.
+  // Give each concurrent search its own listing session in the installed app.
+  final CatalogRepository Function()? createSearchRepository;
+  final _searchRepositories = <CatalogKind, CatalogRepository>{};
+  Set<SourceProvider>? _enabledProviders;
+  bool get searchIncludesGames =>
+      _enabledProviders?.any((p) => p.descriptor?.gameCatalog == true) ?? true;
+
+  CatalogRepository _listingRepository(CatalogKind section) {
+    final create = createSearchRepository;
+    if (!globalSearch || create == null) return repository;
+    return _searchRepositories.putIfAbsent(section, () {
+      final result = create();
+      if (_enabledProviders case final enabled?) {
+        result.configureProviders(enabled);
+      }
+      return result;
+    });
+  }
+
   bool _english;
   Future<CatalogDictionaries>? _dictionaries;
 
@@ -86,10 +111,16 @@ class CatalogController extends ChangeNotifier {
   bool get localCollectionOnly => favoritesOnly || queueOnly;
   FavoritesController? get _collection => queueOnly ? queue : favorites;
   CatalogKind kind = CatalogKind.movies;
-  CatalogFilter filter = const CatalogFilter();
+  CatalogFilter _sectionFilter = const CatalogFilter(),
+      _searchFilter = const CatalogFilter();
+  bool get globalSearch => search.isNotEmpty && !localCollectionOnly;
+  CatalogFilter get filter => globalSearch ? _searchFilter : _sectionFilter;
   String search = '';
   List<CatalogTitle> items = [];
-  int total = 0, _next = 0;
+  int total = 0;
+  final _nextByKind = <CatalogKind, int>{},
+      _totalsByKind = <CatalogKind, int>{};
+  final _failedKinds = <CatalogKind>{};
   bool loading = true, loadingMore = false, hasMore = false;
   Object? error;
   CatalogTitle? selected;
@@ -104,12 +135,18 @@ class CatalogController extends ChangeNotifier {
   bool detailsLoading = false;
   Object? detailsError;
   int _generation = 0, _detailsGeneration = 0;
-  bool _disposed = false;
+  bool _disposed = false, _refreshListingOnBack = false;
   Future<void> configureProviders(Set<SourceProvider> enabled) async {
-    repository.configureProviders(enabled);
+    _enabledProviders = enabled;
+    for (final session in [repository, ..._searchRepositories.values]) {
+      session.configureProviders(enabled);
+    }
     updates?.configure(enabled);
     if (selected case final title?) {
+      _refreshListingOnBack = globalSearch;
       await open(title);
+    } else if (globalSearch) {
+      await browse();
     } else {
       ++_detailsGeneration;
       repository.cancelSources();
@@ -129,7 +166,7 @@ class CatalogController extends ChangeNotifier {
     items = (_collection?.titles ?? <CatalogTitle>[])
         .where(
           (title) =>
-              title.kind == kind &&
+              (query.isNotEmpty || title.kind == kind) &&
               filter.includesCountry(title.country) &&
               normalized(
                 '${title.name} ${title.englishName ?? ''} ${title.year ?? ''}',
@@ -157,12 +194,17 @@ class CatalogController extends ChangeNotifier {
     _changed();
   }
 
-  Future<CatalogPage<CatalogTitle>> _list(int start, int generation) async {
-    final selection = filter;
+  Future<CatalogPage<CatalogTitle>> _list(
+    CatalogKind section,
+    int start,
+    int generation,
+  ) async {
+    final selection = filter, query = search;
+    final session = _listingRepository(section);
     while (true) {
-      final page = await repository.list(
-        kind,
-        search: search,
+      final page = await session.list(
+        section,
+        search: query,
         filter: selection.providerFilter,
         start: start,
       );
@@ -187,6 +229,72 @@ class CatalogController extends ChangeNotifier {
     }
   }
 
+  Future<void> _loadListing(int generation) async {
+    final sections = (_failedKinds.isEmpty ? _nextByKind.keys : _failedKinds)
+        .toList();
+    final pages = <CatalogKind, CatalogPage<CatalogTitle>>{};
+    final failures = <CatalogKind, Object>{};
+    await Future.wait(
+      sections.map((section) async {
+        try {
+          pages[section] = await _list(
+            section,
+            _nextByKind[section]!,
+            generation,
+          );
+        } catch (e) {
+          failures[section] = e;
+        }
+      }),
+    );
+    if (_disposed || generation != _generation) return;
+    _failedKinds
+      ..clear()
+      ..addAll(failures.keys);
+    error = failures.values.firstOrNull;
+    final batches = <List<CatalogTitle>>[];
+    for (final section in sections) {
+      final page = pages[section];
+      if (page == null) continue;
+      _totalsByKind[section] = page.total;
+      if (page.hasMore && page.next > _nextByKind[section]!) {
+        _nextByKind[section] = page.next;
+      } else {
+        _nextByKind.remove(section);
+      }
+      batches.add(page.items);
+    }
+    final seen = items.map((title) => (title.kind, title.id)).toSet();
+    final merged = [...items];
+    // Preserve each provider's ranking and show a mix from the first row.
+    for (var i = 0; batches.any((batch) => i < batch.length); i++) {
+      for (final batch in batches) {
+        if (i < batch.length && seen.add((batch[i].kind, batch[i].id))) {
+          merged.add(batch[i]);
+        }
+      }
+    }
+    if (globalSearch && filter.sort != CatalogSort.popularity) {
+      merged.sort((a, b) {
+        final order = switch (filter.sort) {
+          CatalogSort.rating => (b.rating ?? -1).compareTo(a.rating ?? -1),
+          CatalogSort.newest => (b.year ?? 0).compareTo(a.year ?? 0),
+          _ =>
+            a
+                .title(_english)
+                .toLowerCase()
+                .compareTo(b.title(_english).toLowerCase()),
+        };
+        if (order != 0) return order;
+        final kindOrder = a.kind.index.compareTo(b.kind.index);
+        return kindOrder == 0 ? a.id.compareTo(b.id) : kindOrder;
+      });
+    }
+    items = merged;
+    total = _totalsByKind.values.fold(0, (sum, n) => sum + n);
+    hasMore = _nextByKind.isNotEmpty;
+  }
+
   Future<void> browse({
     CatalogKind? kind,
     String? search,
@@ -194,11 +302,12 @@ class CatalogController extends ChangeNotifier {
     bool? favoritesOnly,
     bool? queueOnly,
   }) async {
+    _refreshListingOnBack = false;
     final nextKind = kind ?? this.kind;
-    this.filter =
-        filter ?? (nextKind == this.kind ? this.filter : const CatalogFilter());
+    final wasGlobal = globalSearch;
+    if (nextKind != this.kind) _sectionFilter = const CatalogFilter();
     this.kind = nextKind;
-    this.search = search ?? this.search;
+    this.search = search?.trim() ?? this.search;
     if (queueOnly == true) {
       this.queueOnly = true;
       this.favoritesOnly = false;
@@ -209,6 +318,21 @@ class CatalogController extends ChangeNotifier {
       this.favoritesOnly = favoritesOnly ?? this.favoritesOnly;
       this.queueOnly = queueOnly ?? this.queueOnly;
     }
+    if (globalSearch) {
+      if (!wasGlobal || filter != null) {
+        // Year, rating and sort have the same meaning for films, series and games.
+        final common = filter ?? _sectionFilter;
+        _searchFilter = CatalogFilter(
+          year: common.year,
+          yearTo: common.yearTo,
+          minRating: common.minRating,
+          maxRating: common.maxRating,
+          sort: common.sort,
+        );
+      }
+    } else if (filter != null) {
+      _sectionFilter = filter;
+    }
     selected = null;
     ++_detailsGeneration;
     repository.cancelSources();
@@ -218,7 +342,20 @@ class CatalogController extends ChangeNotifier {
     error = null;
     items = [];
     total = 0;
-    _next = 0;
+    _nextByKind.clear();
+    _totalsByKind.clear();
+    _failedKinds.clear();
+    if (globalSearch) {
+      for (final section in [
+        CatalogKind.series,
+        CatalogKind.movies,
+        if (searchIncludesGames) CatalogKind.games,
+      ]) {
+        _nextByKind[section] = 0;
+      }
+    } else if (!localCollectionOnly) {
+      _nextByKind[this.kind] = 0;
+    }
     hasMore = false;
     _changed();
     try {
@@ -226,12 +363,7 @@ class CatalogController extends ChangeNotifier {
         _collectionListing();
         return;
       }
-      final page = await _list(0, generation);
-      if (_disposed || generation != _generation) return;
-      items = page.items;
-      total = page.total;
-      _next = page.next;
-      hasMore = page.hasMore;
+      await _loadListing(generation);
     } catch (e) {
       if (!_disposed && generation == _generation) error = e;
     } finally {
@@ -243,7 +375,7 @@ class CatalogController extends ChangeNotifier {
   }
 
   void resetFilters() {
-    filter = const CatalogFilter();
+    _sectionFilter = _searchFilter = const CatalogFilter();
     _changed();
   }
 
@@ -274,13 +406,7 @@ class CatalogController extends ChangeNotifier {
     error = null;
     _changed();
     try {
-      final page = await _list(_next, generation);
-      if (_disposed || generation != _generation) return;
-      final existing = items.map((t) => t.id).toSet();
-      items = [...items, ...page.items.where((t) => existing.add(t.id))];
-      total = page.total;
-      _next = page.next;
-      hasMore = page.hasMore;
+      await _loadListing(generation);
     } catch (e) {
       if (!_disposed && generation == _generation) error = e;
     } finally {
@@ -416,6 +542,10 @@ class CatalogController extends ChangeNotifier {
   }
 
   void back() {
+    if (_refreshListingOnBack) {
+      unawaited(browse());
+      return;
+    }
     selected = null;
     ++_detailsGeneration;
     repository.cancelSources();
@@ -431,6 +561,9 @@ class CatalogController extends ChangeNotifier {
     queue?.removeListener(_queueChanged);
     updates?.removeListener(_changed);
     updates?.dispose();
+    for (final session in _searchRepositories.values) {
+      session.close();
+    }
     repository.close();
     super.dispose();
   }

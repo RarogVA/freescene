@@ -58,17 +58,19 @@ class CatalogSelectionThumb extends StatelessWidget {
     required this.index,
     required this.count,
     this.animate = true,
+    this.color,
     super.key,
   });
   final int index, count;
   final bool animate;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
     final offset = Offset(index.toDouble(), 0);
     final thumb = DecoratedBox(
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.onSurface,
+        color: color ?? Theme.of(context).colorScheme.onSurface,
         borderRadius: BorderRadius.circular(24),
       ),
     );
@@ -303,22 +305,7 @@ class PosterCardContent extends StatelessWidget {
                     ),
                   ),
                   const Spacer(),
-                  Text(
-                    [
-                      if (title.year != null) '${title.year}',
-                      switch (title.kind) {
-                        CatalogKind.series => english ? 'Series' : 'Сериал',
-                        CatalogKind.games => english ? 'Game' : 'Игра',
-                        CatalogKind.movies => english ? 'Film' : 'Фильм',
-                      },
-                    ].join(' · '),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: colors.onSurfaceVariant,
-                    ),
-                  ),
+                  _CaptionBadges(title: title, english: english),
                 ],
               ),
             ),
@@ -351,4 +338,85 @@ class _PosterBadge extends StatelessWidget {
     ),
     child: child,
   );
+}
+
+class _CaptionBadges extends StatelessWidget {
+  const _CaptionBadges({required this.title, required this.english});
+  final CatalogTitle title;
+  final bool english;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    final colors = theme.colorScheme;
+    final (label, icon, ink, fill) = switch (title.kind) {
+      CatalogKind.movies => (
+        english ? 'Film' : 'Фильм',
+        Icons.local_movies_outlined,
+        dark ? const Color(0xffb3d4ff) : const Color(0xff28547f),
+        dark ? const Color(0xff2b4057) : const Color(0xffdfedfc),
+      ),
+      CatalogKind.series => (
+        english ? 'Series' : 'Сериал',
+        Icons.tv_outlined,
+        dark ? const Color(0xff9edbc3) : const Color(0xff245e49),
+        dark ? const Color(0xff294438) : const Color(0xffdbefe5),
+      ),
+      CatalogKind.games => (
+        english ? 'Game' : 'Игра',
+        Icons.sports_esports_outlined,
+        dark ? const Color(0xfff3c599) : const Color(0xff774a23),
+        dark ? const Color(0xff4c392b) : const Color(0xfff7e6d5),
+      ),
+    };
+    Text caption(String text, Color color) => Text(
+      text,
+      style: TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w600,
+        height: 1.15,
+        color: color,
+      ),
+    );
+    return Row(
+      children: [
+        if (title.year case final year?) ...[
+          Flexible(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: _PosterBadge(
+                  accent: true,
+                  child: caption('$year', colors.primary),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+        ],
+        Expanded(
+          flex: 2,
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: _PosterBadge(
+                background: fill,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(icon, size: 14, color: ink),
+                    const SizedBox(width: 4),
+                    caption(label, ink),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }

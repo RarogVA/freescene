@@ -65,6 +65,8 @@ class _AndroidBootstrapState extends State<AndroidBootstrap> {
           initialPreferences: value.preferences,
           savePreferences: value.store.save,
           repository: value.repository,
+          createSearchRepository: () =>
+              ProviderSetup.current.createCatalog(android: true),
           updates: value.updates,
           favorites: value.favorites,
           queue: value.queue,
@@ -155,6 +157,7 @@ class AndroidApp extends StatefulWidget {
     required this.initialPreferences,
     required this.savePreferences,
     required this.repository,
+    this.createSearchRepository,
     this.favorites,
     this.queue,
     this.posterCache,
@@ -170,6 +173,7 @@ class AndroidApp extends StatefulWidget {
   final Preferences initialPreferences;
   final Future<void> Function(Preferences) savePreferences;
   final CatalogRepository repository;
+  final CatalogRepository Function()? createSearchRepository;
   final FavoritesController? favorites;
   final QueueController? queue;
   final PosterDiskCache? posterCache;
@@ -232,6 +236,10 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
   late final queue = widget.queue ?? QueueController();
   late final catalog = CatalogController(
     widget.repository,
+    createSearchRepository: widget.createSearchRepository,
+    enabledProviders: preferences.providers.intersection(
+      SourceProvider.values.toSet(),
+    ),
     english: preferences.english,
     updates: widget.updates,
     favorites: favorites,
@@ -260,9 +268,6 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    widget.repository.configureProviders(
-      preferences.providers.intersection(SourceProvider.values.toSet()),
-    );
     widget.updates?.configure(preferences.providers);
     catalog.addListener(_changed);
     gridScroll.addListener(loadNearEnd);
@@ -340,7 +345,7 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
         initial: catalog.filter,
         tv: widget.runtime.tv,
         english: preferences.english,
-        kind: catalog.kind,
+        kind: catalog.globalSearch ? null : catalog.kind,
       ),
     );
     if (result != null && mounted) {
@@ -442,7 +447,9 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
       favoritesOnly: saved,
       queueOnly: queued,
       search: search,
-      filter: const CatalogFilter(),
+      filter: kind != null || saved != null || queued != null
+          ? const CatalogFilter()
+          : null,
     );
     if (mounted && gridScroll.hasClients && gridScroll.offset != 0) {
       gridScroll.jumpTo(0);
@@ -471,13 +478,14 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
 
   Future<void> titleMenu(CatalogTitle title) async {
     final tile = 'title-${title.kind.name}-${title.id}';
+    final eligible = FavoritesController.eligible(title);
     final result = await dialog<String>(
       TitleContextMenu(
         title: title,
         english: preferences.english,
-        favorite: favorites.contains(title),
-        queued: queue.contains(title),
-        watched: watched.titleWatched(title),
+        favorite: eligible ? favorites.contains(title) : null,
+        queued: eligible ? queue.contains(title) : null,
+        watched: eligible ? watched.titleWatched(title) : null,
         manuallyWatched: watched.manuallyWatched(title),
       ),
       restore: tile,
@@ -1038,7 +1046,9 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
                                           CatalogKind.movies,
                                           CatalogKind.series,
                                         ],
-                                        onChanged: widget.runtime.tv
+                                        onChanged:
+                                            widget.runtime.tv ||
+                                                catalog.search.isNotEmpty
                                             ? null
                                             : (kind) =>
                                                   unawaited(browse(kind: kind)),
@@ -1457,7 +1467,7 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
               ],
             ),
             const SizedBox(height: 8),
-            if (detail)
+            if (detail && FavoritesController.eligible(title))
               Row(
                 children: [
                   if (title.kind == CatalogKind.series)
@@ -1482,7 +1492,7 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
                   ),
                 ],
               )
-            else
+            else if (!detail)
               _androidKindSwitch(context),
           ],
         ),
@@ -1491,6 +1501,21 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
   );
 
   Widget _androidKindSwitch(BuildContext context) {
+    if (catalog.search.isNotEmpty) {
+      return SizedBox(
+        width: widget.runtime.tv ? 180 : double.infinity,
+        height: 58,
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Text(
+            tr('Результаты поиска', 'Search results'),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+          ),
+        ),
+      );
+    }
     final colors = Theme.of(context).colorScheme;
     return PillSurface(
       key: const ValueKey('android-kind-switch'),
@@ -1580,22 +1605,24 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
                 const SizedBox(width: 8),
                 Expanded(child: _sourceToolbar()),
                 const SizedBox(width: 8),
-                action(
-                  'favorite-title',
-                  AppIcons.heartPlus,
-                  tr('В избранное', 'Save'),
-                  () => unawaited(toggle(favorites, title, 'favorite-title')),
-                  selected: favorites.contains(title),
-                  iconOnly: true,
-                ),
-                action(
-                  'queue-title',
-                  Icons.playlist_add_rounded,
-                  tr('В очередь', 'Queue'),
-                  () => unawaited(toggle(queue, title, 'queue-title')),
-                  selected: queue.contains(title),
-                  iconOnly: true,
-                ),
+                if (FavoritesController.eligible(title)) ...[
+                  action(
+                    'favorite-title',
+                    AppIcons.heartPlus,
+                    tr('В избранное', 'Save'),
+                    () => unawaited(toggle(favorites, title, 'favorite-title')),
+                    selected: favorites.contains(title),
+                    iconOnly: true,
+                  ),
+                  action(
+                    'queue-title',
+                    Icons.playlist_add_rounded,
+                    tr('В очередь', 'Queue'),
+                    () => unawaited(toggle(queue, title, 'queue-title')),
+                    selected: queue.contains(title),
+                    iconOnly: true,
+                  ),
+                ],
               ],
             ),
           ),

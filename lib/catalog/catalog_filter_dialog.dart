@@ -12,7 +12,8 @@ class CatalogFilterDialog extends StatefulWidget {
   });
   final CatalogFilter initial;
   final bool english, tv;
-  final CatalogKind kind;
+  // A mixed search only offers filters shared by all catalogue kinds.
+  final CatalogKind? kind;
   @override
   State<CatalogFilterDialog> createState() => _CatalogFilterDialogState();
 }
@@ -32,7 +33,7 @@ class _CatalogFilterDialogState extends State<CatalogFilterDialog> {
   late String? genre = widget.initial.genre, country = widget.initial.country;
   late bool hd = widget.initial.highQualityOnly;
   late bool? ended = widget.initial.ended;
-  final dictionaries = CatalogDictionaries.load();
+  late final dictionaries = CatalogDictionaries.load();
   CatalogDictionaries? loaded;
   String? error;
   String tr(String ru, String en) => widget.english ? en : ru;
@@ -187,45 +188,47 @@ class _CatalogFilterDialogState extends State<CatalogFilterDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          FutureBuilder<CatalogDictionaries>(
-            future: dictionaries,
-            builder: (context, snapshot) {
-              if (!snapshot.hasData) {
-                return snapshot.hasError
-                    ? Text(
-                        tr(
-                          'Справочники недоступны',
-                          'Dictionaries unavailable',
-                        ),
-                      )
-                    : const LinearProgressIndicator();
-              }
-              loaded = snapshot.data!;
-              return Column(
-                children: [
-                  options(
-                    tr('Жанр', 'Genre'),
-                    genre,
-                    widget.kind == CatalogKind.games
-                        ? loaded!.gameGenres
-                        : loaded!.genres,
-                    (v) => setState(() => genre = v),
-                  ),
-                  if (widget.kind != CatalogKind.games) ...[
-                    const SizedBox(height: 20),
+          if (widget.kind != null) ...[
+            FutureBuilder<CatalogDictionaries>(
+              future: dictionaries,
+              builder: (context, snapshot) {
+                if (!snapshot.hasData) {
+                  return snapshot.hasError
+                      ? Text(
+                          tr(
+                            'Справочники недоступны',
+                            'Dictionaries unavailable',
+                          ),
+                        )
+                      : const LinearProgressIndicator();
+                }
+                loaded = snapshot.data!;
+                return Column(
+                  children: [
                     options(
-                      tr('Страна', 'Country'),
-                      country,
-                      loaded!.countries,
-                      (v) => setState(() => country = v),
-                      countryPicker: true,
+                      tr('Жанр', 'Genre'),
+                      genre,
+                      widget.kind == CatalogKind.games
+                          ? loaded!.gameGenres
+                          : loaded!.genres,
+                      (v) => setState(() => genre = v),
                     ),
+                    if (widget.kind != CatalogKind.games) ...[
+                      const SizedBox(height: 20),
+                      options(
+                        tr('Страна', 'Country'),
+                        country,
+                        loaded!.countries,
+                        (v) => setState(() => country = v),
+                        countryPicker: true,
+                      ),
+                    ],
                   ],
-                ],
-              );
-            },
-          ),
-          const SizedBox(height: 20),
+                );
+              },
+            ),
+            const SizedBox(height: 20),
+          ],
           Row(
             children: [
               Expanded(
@@ -262,7 +265,7 @@ class _CatalogFilterDialogState extends State<CatalogFilterDialog> {
             labels: RangeLabels('${rating.start}', '${rating.end}'),
             onChanged: (v) => setState(() => rating = v),
           ),
-          if (widget.kind != CatalogKind.games)
+          if (widget.kind != null && widget.kind != CatalogKind.games)
             CheckboxListTile(
               contentPadding: EdgeInsets.zero,
               title: Text(

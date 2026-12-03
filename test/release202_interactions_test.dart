@@ -18,6 +18,7 @@ import 'package:freescene/providers/demo.dart';
 import 'package:freescene/settings/preferences.dart';
 import 'package:freescene/torrent/native_torrent.dart';
 import 'package:freescene/widgets/desktop_controls.dart';
+import 'package:freescene/widgets/catalog_style.dart';
 import 'package:freescene/widgets/voice_search_dialog.dart';
 
 class InteractionCatalog extends DemoCatalog {
@@ -393,6 +394,16 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(await nativeSwipe(1), isFalse);
+      expect(find.text('Результаты поиска'), findsOneWidget);
+      final cards = tester.widgetList<PosterCardContent>(
+        find.byType(PosterCardContent),
+      );
+      expect(
+        cards.map((card) => card.title.kind).toSet(),
+        CatalogKind.values.toSet(),
+      );
+      await tester.tap(find.byKey(const ValueKey('catalog-search-clear')));
+      await tester.pumpAndSettle();
       expect(repository.lastKind, CatalogKind.movies);
       await tester.pumpWidget(const SizedBox());
     },

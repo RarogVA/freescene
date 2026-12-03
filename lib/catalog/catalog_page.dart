@@ -82,7 +82,7 @@ class CatalogPageView extends StatelessWidget {
     if (!controller.localCollectionOnly) {
       return tr('Ничего не найдено', 'No results');
     }
-    if (controller.kind == CatalogKind.games) {
+    if (controller.search.isEmpty && controller.kind == CatalogKind.games) {
       return controller.queueOnly
           ? tr(
               'В очередь можно добавлять только фильмы и сериалы',
@@ -238,7 +238,55 @@ class CatalogPageView extends StatelessWidget {
               );
           final navigation = <Widget>[
             if (kindSwitch != null) ...[
-              SizedBox(width: switchWidth, child: kindSwitch),
+              SizedBox(
+                width: switchWidth,
+                height: 48,
+                child: controller.search.isEmpty
+                    ? kindSwitch
+                    : Padding(
+                        padding: const EdgeInsets.only(left: 4),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                tr('Результаты поиска', 'Search results'),
+                                style: const TextStyle(
+                                  fontSize: 21,
+                                  height: 1.16,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                controller.favoritesOnly
+                                    ? tr('В избранном', 'Favorites')
+                                    : controller.queueOnly
+                                    ? tr('В очереди', 'Queue')
+                                    : controller.searchIncludesGames
+                                    ? tr(
+                                        'Фильмы, сериалы и игры',
+                                        'Films, series and games',
+                                      )
+                                    : tr(
+                                        'Фильмы и сериалы',
+                                        'Films and series',
+                                      ),
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  height: 1.2,
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+              ),
               const SizedBox(width: 8),
             ],
             ConstrainedBox(
@@ -337,7 +385,7 @@ class CatalogPageView extends StatelessWidget {
               key: const ValueKey('catalog-section-swipe'),
               value: controller.kind,
               kinds: kinds,
-              onChanged: onKindChanged,
+              onChanged: controller.search.isEmpty ? onKindChanged : null,
               child: _AutoPagedCatalogue(
                 controller: controller,
                 key: ValueKey(
@@ -416,7 +464,9 @@ class CatalogPageView extends StatelessWidget {
                       delegate: SliverChildBuilderDelegate((_, index) {
                         final item = controller.items[index];
                         return CatalogTile(
-                          key: ValueKey('title-${item.id}'),
+                          key: controller.search.isEmpty
+                              ? ValueKey('title-${item.id}')
+                              : ValueKey('title-${item.kind.name}-${item.id}'),
                           onTap: () => controller.open(item),
                           onContextMenu: () => _titleMenu(context, item),
                           child: PosterCardContent(

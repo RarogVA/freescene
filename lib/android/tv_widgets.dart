@@ -248,9 +248,11 @@ class _TvDetailHeroState extends State<TvDetailHero> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  title.kind == CatalogKind.series
-                      ? (english ? 'SERIES' : 'СЕРИАЛ')
-                      : (english ? 'FILM' : 'ФИЛЬМ'),
+                  switch (title.kind) {
+                    CatalogKind.movies => english ? 'FILM' : 'ФИЛЬМ',
+                    CatalogKind.series => english ? 'SERIES' : 'СЕРИАЛ',
+                    CatalogKind.games => english ? 'GAME' : 'ИГРА',
+                  },
                   style: TextStyle(
                     fontSize: 11,
                     letterSpacing: 2,
