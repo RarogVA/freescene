@@ -206,6 +206,68 @@ class _AndroidAboutDialogState extends State<AndroidAboutDialog> {
         icon: Icons.favorite_border_rounded,
       ),
     ];
+    final wideTv = widget.tv && MediaQuery.sizeOf(context).width >= 700;
+    final largeTvText =
+        wideTv && MediaQuery.textScalerOf(context).scale(14) > 21;
+    final brand = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const BrandIcon(size: 64),
+        const SizedBox(height: 8),
+        Text('FreeScene', style: Theme.of(context).textTheme.headlineMedium),
+        Text('${tr('Версия', 'Version')} ${widget.version}'),
+        const SizedBox(height: 12),
+        Text(
+          tr(
+            'FreeScene — портал для Вашего удобства!',
+            'FreeScene — a portal for your convenience!',
+          ),
+          textAlign: TextAlign.center,
+        ),
+      ],
+    );
+    final progress = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const SizedBox(height: 12),
+        SizedBox(
+          height: 4,
+          child: busy ? const LinearProgressIndicator() : null,
+        ),
+        ConstrainedBox(
+          key: const ValueKey('android-about-status-area'),
+          constraints: BoxConstraints(
+            minHeight: MediaQuery.textScalerOf(context).scale(14) * 7,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(8),
+            child: Column(
+              children: [
+                if (status != null) Text(status!, textAlign: TextAlign.center),
+                if (available != null)
+                  Text(
+                    '${tr('Доступна версия', 'New version')} $available',
+                    textAlign: TextAlign.center,
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+    final buttons = SizedBox(
+      key: const ValueKey('android-about-actions'),
+      width: double.infinity,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var index = 0; index < controls.length; index++) ...[
+            if (index > 0) const SizedBox(height: 10),
+            SizedBox(width: double.infinity, child: controls[index]),
+          ],
+        ],
+      ),
+    );
     return AlertDialog(
       backgroundColor: widget.tv
           ? null
@@ -232,66 +294,29 @@ class _AndroidAboutDialogState extends State<AndroidAboutDialog> {
         ],
       ),
       content: SizedBox(
-        width: width,
+        width: wideTv
+            ? (MediaQuery.sizeOf(context).width - 144).clamp(480.0, 800.0)
+            : width,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const BrandIcon(size: 64),
-            const SizedBox(height: 8),
-            Text(
-              'FreeScene',
-              style: Theme.of(context).textTheme.headlineMedium,
-            ),
-            Text('${tr('Версия', 'Version')} ${widget.version}'),
-            const SizedBox(height: 12),
-            Text(
-              tr(
-                'FreeScene — портал для Вашего удобства!',
-                'FreeScene — a portal for your convenience!',
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 12),
-            SizedBox(
-              height: 4,
-              child: busy ? const LinearProgressIndicator() : null,
-            ),
-            SizedBox(
-              key: const ValueKey('android-about-status-area'),
-              height: MediaQuery.textScalerOf(context).scale(14) * 7,
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(8),
-                child: Column(
-                  children: [
-                    if (status != null)
-                      Text(status!, textAlign: TextAlign.center),
-                    if (available != null)
-                      Text(
-                        '${tr('Доступна версия', 'New version')} $available',
-                        textAlign: TextAlign.center,
-                      ),
-                  ],
-                ),
-              ),
-            ),
+            if (largeTvText) progress,
+            if (wideTv)
+              Row(
+                children: [
+                  Expanded(child: brand),
+                  const SizedBox(width: 32),
+                  Expanded(child: buttons),
+                ],
+              )
+            else
+              brand,
+            if (!largeTvText) progress,
+            if (widget.tv && !wideTv) buttons,
           ],
         ),
       ),
-      actions: [
-        SizedBox(
-          key: const ValueKey('android-about-actions'),
-          width: width,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (var index = 0; index < controls.length; index++) ...[
-                if (index > 0) const SizedBox(height: 10),
-                SizedBox(width: double.infinity, child: controls[index]),
-              ],
-            ],
-          ),
-        ),
-      ],
+      actions: widget.tv ? null : [SizedBox(width: width, child: buttons)],
     );
   }
 }

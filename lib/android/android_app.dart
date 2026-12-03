@@ -276,21 +276,24 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
     unawaited(catalog.browse());
     remote.restore('home');
     if (widget.showChangelogOnStartup &&
-        preferences.lastSeenChangelog != ReleaseChangelog.version) {
+        ReleaseChangelog.shouldShow(preferences.lastSeenChangelog)) {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         if (!mounted) return;
-        await dialog<void>(
+        final acknowledged = await dialog<bool>(
           ReleaseChangelog(
             english: preferences.english,
+            lastSeen: preferences.lastSeenChangelog,
             tv: widget.runtime.tv,
             mobile: !widget.runtime.tv,
           ),
           restore: 'home',
         );
         if (!mounted) return;
-        await save(
-          preferences.copyWith(lastSeenChangelog: ReleaseChangelog.version),
-        );
+        if (acknowledged == true) {
+          await save(
+            preferences.copyWith(lastSeenChangelog: ReleaseChangelog.version),
+          );
+        }
         if (mounted) await checkStartupUpdate();
       });
     } else {
