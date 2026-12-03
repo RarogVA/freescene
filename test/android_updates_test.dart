@@ -232,7 +232,7 @@ void main() {
             ? download.future
             : {'permissionRequired': false},
       );
-      await show(tester, tv: true, offeredVersion: '2.0.9', textScale: 1.5);
+      await show(tester, tv: true, offeredVersion: '2.0.9', textScale: 2);
       final version = find.text('Доступна версия 2.0.9');
       expect(version.hitTestable(at: const Alignment(0, 0.9)), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);

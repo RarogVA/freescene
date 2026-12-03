@@ -207,6 +207,8 @@ class _AndroidAboutDialogState extends State<AndroidAboutDialog> {
       ),
     ];
     final wideTv = widget.tv && MediaQuery.sizeOf(context).width >= 700;
+    final largeTvText =
+        wideTv && MediaQuery.textScalerOf(context).scale(14) > 21;
     final brand = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -232,10 +234,12 @@ class _AndroidAboutDialogState extends State<AndroidAboutDialog> {
           height: 4,
           child: busy ? const LinearProgressIndicator() : null,
         ),
-        SizedBox(
+        ConstrainedBox(
           key: const ValueKey('android-about-status-area'),
-          height: MediaQuery.textScalerOf(context).scale(14) * 7,
-          child: SingleChildScrollView(
+          constraints: BoxConstraints(
+            minHeight: MediaQuery.textScalerOf(context).scale(14) * 7,
+          ),
+          child: Padding(
             padding: const EdgeInsets.all(8),
             child: Column(
               children: [
@@ -296,6 +300,7 @@ class _AndroidAboutDialogState extends State<AndroidAboutDialog> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (largeTvText) progress,
             if (wideTv)
               Row(
                 children: [
@@ -306,7 +311,7 @@ class _AndroidAboutDialogState extends State<AndroidAboutDialog> {
               )
             else
               brand,
-            progress,
+            if (!largeTvText) progress,
             if (widget.tv && !wideTv) buttons,
           ],
         ),
