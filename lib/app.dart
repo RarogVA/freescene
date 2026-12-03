@@ -246,18 +246,23 @@ class _FreeSceneAppState extends State<FreeSceneApp>
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       if (widget.showChangelogOnStartup &&
-          _preferences.lastSeenChangelog != ReleaseChangelog.version) {
-        await showDialog<void>(
+          ReleaseChangelog.shouldShow(_preferences.lastSeenChangelog)) {
+        final acknowledged = await showDialog<bool>(
           context: _navigator.currentContext!,
           animationStyle: _preferences.tvAnimations
               ? null
               : AnimationStyle.noAnimation,
-          builder: (_) => ReleaseChangelog(english: _preferences.english),
+          builder: (_) => ReleaseChangelog(
+            english: _preferences.english,
+            lastSeen: _preferences.lastSeenChangelog,
+          ),
         );
         if (!mounted) return;
-        await _update(
-          _preferences.copyWith(lastSeenChangelog: ReleaseChangelog.version),
-        );
+        if (acknowledged == true) {
+          await _update(
+            _preferences.copyWith(lastSeenChangelog: ReleaseChangelog.version),
+          );
+        }
       }
       if (!mounted || widget.nativeService == null) return;
       try {

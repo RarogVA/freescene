@@ -31,7 +31,8 @@ class SettingsStore {
     if (json is! Map<String, dynamic>) {
       throw const FormatException('Invalid settings document');
     }
-    return Preferences.fromJson(json);
+    // Profiles saved before changelog acknowledgements have the whole history.
+    return Preferences.fromJson({'lastSeenChangelog': '0.0.0', ...json});
   }
 
   Future<void> save(Preferences value) {

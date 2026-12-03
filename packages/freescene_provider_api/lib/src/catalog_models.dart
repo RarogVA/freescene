@@ -298,6 +298,16 @@ abstract class CatalogRepository {
     CatalogFilter filter = const CatalogFilter(),
     int start = 0,
   });
+
+  /// An optional early snapshot of this page. Only the returned page advances
+  /// pagination. Callers may replace a snapshot when another source answers.
+  Future<CatalogPage<CatalogTitle>> searchPage(
+    CatalogKind kind, {
+    required String search,
+    required CatalogFilter filter,
+    required int start,
+    required void Function(List<CatalogTitle>) onPartial,
+  }) => list(kind, search: search, filter: filter, start: start);
   Future<CatalogTitle> details(CatalogTitle title);
   Future<String?> englishSynopsis(CatalogTitle title) async => null;
   Future<CatalogPage<CatalogSource>> sources(

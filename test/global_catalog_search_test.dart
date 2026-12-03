@@ -33,6 +33,26 @@ class _Request {
 class _Catalog extends DemoCatalog {
   final requests = <_Request>[];
   bool closed = false;
+  final partials = <void Function(List<CatalogTitle>)>[];
+
+  @override
+  Future<CatalogPage<CatalogTitle>> searchPage(
+    CatalogKind kind, {
+    required String search,
+    required CatalogFilter filter,
+    required int start,
+    required void Function(List<CatalogTitle>) onPartial,
+  }) {
+    partials.add(onPartial);
+    return super.searchPage(
+      kind,
+      search: search,
+      filter: filter,
+      start: start,
+      onPartial: onPartial,
+    );
+  }
+
   @override
   Future<CatalogPage<CatalogTitle>> list(
     CatalogKind kind, {
@@ -50,6 +70,29 @@ class _Catalog extends DemoCatalog {
 }
 
 void main() {
+  test('a provider page is visible before a section finishes and stale previews are ignored', () async {
+    final repo = _Catalog();
+    final controller = CatalogController(repo, searchGames: false);
+    addTearDown(controller.dispose);
+    final old = controller.browse(search: 'прив');
+    const card = CatalogTitle(
+      id: '1',
+      name: 'Привет',
+      kind: CatalogKind.movies,
+    );
+    repo.partials.first([card]);
+    expect(controller.items, [card]);
+    final current = controller.browse(search: 'один');
+    repo.partials.first([card]);
+    expect(controller.items, isEmpty);
+    for (final r in repo.requests) {
+      r.finish(r.query == 'один' ? ['new'] : ['old']);
+    }
+    await Future.wait([old, current]);
+    expect(controller.items.map((t) => t.id), ['new', 'new']);
+    expect(repo.requests.any((r) => r.kind == CatalogKind.games), isFalse);
+  });
+
   test('concurrent searches keep independent cursors and retry only failed sections', () async {
     final main = _Catalog(), sessions = <_Catalog>[];
     final controller = CatalogController(

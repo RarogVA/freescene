@@ -20,6 +20,7 @@ void main() {
     bool tv = false,
     bool english = false,
     double textScale = 1,
+    String? offeredVersion,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -35,6 +36,7 @@ void main() {
               context: context,
               builder: (_) => AndroidAboutDialog(
                 version: '1.3.4',
+                offeredVersion: offeredVersion,
                 english: english,
                 tv: tv,
               ),
@@ -216,6 +218,34 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
+    'TV startup offer keeps the version and download message visible',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(960, 540);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final download = Completer<Map<String, Object>>();
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        AndroidRuntime.channel,
+        (call) async => call.method == 'updateDownload'
+            ? download.future
+            : {'permissionRequired': false},
+      );
+      await show(tester, tv: true, offeredVersion: '2.0.9', textScale: 1.5);
+      final version = find.text('Доступна версия 2.0.9');
+      expect(version.hitTestable(at: const Alignment(0, 0.9)), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(
+        find.text('Скачивание и проверка обновления…').hitTestable(),
+        findsOneWidget,
+      );
+      expect(version.hitTestable(at: const Alignment(0, 0.9)), findsOneWidget);
+      download.complete({'ready': true});
+      await tester.pumpAndSettle();
+    },
+  );
   for (final scenario in [
     (const Size(960, 540), false, 1.0),
     (const Size(1280, 720), true, 1.0),
@@ -339,6 +369,20 @@ void main() {
       response.complete({'available': true, 'version': '1.8.2'});
       await tester.pumpAndSettle();
       unchanged();
+      void visibleStatus(String label) {
+        final statusText = find.text(label);
+        final rect = tester.getRect(statusText);
+        for (final corner in [Alignment.topLeft, Alignment.bottomRight]) {
+          expect(
+            statusText.hitTestable(at: corner * 0.95),
+            findsOneWidget,
+            reason: label,
+          );
+        }
+        expect(rect.overlaps(check), isFalse);
+      }
+
+      visibleStatus(english ? 'New version 1.8.2' : 'Доступна версия 1.8.2');
       final download = Completer<Map<String, Object>>();
       final install = Completer<Map<String, Object>>();
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -349,6 +393,12 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('android-about-check')));
       await tester.pump();
       unchanged();
+      visibleStatus(
+        english
+            ? 'Downloading and verifying update…'
+            : 'Скачивание и проверка обновления…',
+      );
+      visibleStatus(english ? 'New version 1.8.2' : 'Доступна версия 1.8.2');
       download.complete({'ready': true});
       await tester.pump();
       await tester.pump();

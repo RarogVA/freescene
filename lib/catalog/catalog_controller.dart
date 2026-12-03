@@ -209,16 +209,31 @@ class CatalogController extends ChangeNotifier {
     CatalogKind section,
     int start,
     int generation,
+    void Function(List<CatalogTitle>) onPartial,
   ) async {
     final selection = filter, query = search;
     final session = _listingRepository(section);
     while (true) {
-      final page = await session.list(
-        section,
-        search: query,
-        filter: selection.providerFilter,
-        start: start,
-      );
+      final page = globalSearch
+          ? await session.searchPage(
+              section,
+              search: query,
+              filter: selection.providerFilter,
+              start: start,
+              onPartial: selection.country == CatalogFilter.outsideFourCountries
+                  ? (titles) => onPartial(
+                      titles
+                          .where((t) => selection.includesCountry(t.country))
+                          .toList(),
+                    )
+                  : onPartial,
+            )
+          : await session.list(
+              section,
+              search: query,
+              filter: selection.providerFilter,
+              start: start,
+            );
       if (_disposed ||
           generation != _generation ||
           selection.country != CatalogFilter.outsideFourCountries) {
@@ -246,15 +261,37 @@ class CatalogController extends ChangeNotifier {
     final previous = items;
     final batches = <CatalogKind, List<CatalogTitle>>{};
     final failures = <CatalogKind, Object>{};
+    void mergeBatch(CatalogKind section, List<CatalogTitle> titles) {
+      batches[section] = titles;
+      items = _mergeTitles(previous, [
+        for (final section in sections) ?batches[section],
+      ]);
+    }
+
+    var remaining = sections.length;
     await Future.wait(
       sections.map((section) async {
         final start = _nextByKind[section]!;
         final CatalogPage<CatalogTitle> page;
         try {
-          page = await _list(section, start, generation);
+          page = await _list(section, start, generation, (titles) {
+            if (_disposed || generation != _generation || titles.isEmpty) {
+              return;
+            }
+            mergeBatch(section, titles);
+            _changed();
+          });
         } catch (e) {
           failures[section] = e;
+          if (!_disposed &&
+              generation == _generation &&
+              batches.containsKey(section)) {
+            mergeBatch(section, []);
+            _changed();
+          }
           return;
+        } finally {
+          remaining--;
         }
         if (_disposed || generation != _generation) return;
         _totalsByKind[section] = page.total;
@@ -263,14 +300,10 @@ class CatalogController extends ChangeNotifier {
         } else {
           _nextByKind.remove(section);
         }
-        batches[section] = page.items;
         total = _totalsByKind.values.fold(0, (sum, n) => sum + n);
-        if (page.items.isEmpty) return;
-        // Rebuild this round in catalogue order as each section arrives.
-        items = _mergeTitles(previous, [
-          for (final section in sections) ?batches[section],
-        ]);
-        if (batches.length + failures.length < sections.length) _changed();
+        if (page.items.isEmpty && !batches.containsKey(section)) return;
+        mergeBatch(section, page.items);
+        if (remaining > 0) _changed();
       }),
     );
     if (_disposed || generation != _generation) return;
@@ -382,7 +415,14 @@ class CatalogController extends ChangeNotifier {
         _collectionListing();
         return;
       }
-      await _loadListing(generation);
+      do {
+        await _loadListing(generation);
+      } while (!_disposed &&
+          generation == _generation &&
+          globalSearch &&
+          items.isEmpty &&
+          hasMore &&
+          error == null);
     } catch (e) {
       if (!_disposed && generation == _generation) error = e;
     } finally {

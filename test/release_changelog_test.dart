@@ -11,6 +11,15 @@ import 'package:freescene/settings/preferences.dart';
 import 'package:freescene/widgets/release_changelog.dart';
 
 void main() {
+  test(
+    'changelog version order handles future versions and build metadata',
+    () {
+      expect(ReleaseChangelog.shouldShow('2.0.10'), isFalse);
+      expect(ReleaseChangelog.shouldShow('v2.0.9+68'), isFalse);
+      expect(ReleaseChangelog.shouldShow('1.10.11'), isTrue);
+      expect(ReleaseChangelog.shouldShow(null), isTrue);
+    },
+  );
   for (final platform in ['macOS', 'mobile', 'TV']) {
     testWidgets(
       '$platform opens Changelog once for an existing profile on upgrade',
@@ -35,7 +44,10 @@ void main() {
               .defaultBinaryMessenger
               .setMockMethodCallHandler(AndroidRuntime.channel, null),
         );
-        var profile = Preferences(language: AppLanguage.en).toJson();
+        var profile = Preferences(
+          language: AppLanguage.en,
+          lastSeenChangelog: '2.0.6',
+        ).toJson();
         Future<void> save(Preferences value) async {
           profile = value.toJson();
         }
@@ -73,7 +85,24 @@ void main() {
           find.text('FreeScene ${ReleaseChangelog.version}'),
           findsOneWidget,
         );
+        expect(find.text('FreeScene 2.0.7'), findsOneWidget);
+        expect(find.text('FreeScene 2.0.8'), findsOneWidget);
+        expect(find.text('FreeScene 2.0.6'), findsNothing);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(profile['lastSeenChangelog'], '2.0.6');
+        await tester.pumpWidget(const SizedBox());
+        await launch();
         if (tv) {
+          final scroll = tester.state<ScrollableState>(
+            find.descendant(
+              of: find.byType(ReleaseChangelog),
+              matching: find.byType(Scrollable),
+            ),
+          );
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await tester.pumpAndSettle();
+          expect(scroll.position.pixels, greaterThan(0));
           await tester.sendKeyEvent(LogicalKeyboardKey.select);
         } else {
           await tester.tap(find.text('Got it'));
