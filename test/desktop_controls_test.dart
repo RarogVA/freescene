@@ -1,4 +1,4 @@
-import 'dart:ui' show SemanticsAction;
+import 'dart:ui' show SemanticsAction, Tristate;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -14,6 +14,9 @@ import 'package:freescene/catalog/queue_button.dart';
 import 'package:freescene/providers/demo.dart';
 import 'package:freescene/settings/preferences.dart';
 import 'package:freescene/theme/freescene_theme.dart';
+import 'package:freescene/torrent/downloads_page.dart';
+import 'package:freescene/torrent/native_torrent.dart';
+import 'package:freescene/widgets/catalog_style.dart';
 import 'package:freescene/widgets/desktop_controls.dart';
 
 void main() {
@@ -317,6 +320,67 @@ void main() {
     },
   );
 
+  testWidgets('download menu keeps focus and hover on rounded options', (
+    tester,
+  ) async {
+    final controller = TorrentController(
+      const NativeTorrentService(),
+      () => {},
+    );
+    addTearDown(controller.dispose);
+    final theme = FreeSceneTheme.create(true);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: theme,
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: DownloadLimitsCard(controller: controller, english: false),
+          ),
+        ),
+      ),
+    );
+    final field = find.byKey(const ValueKey('limit-active'));
+    await tester.tap(field);
+    await tester.pumpAndSettle();
+    final selected = find.widgetWithText(MenuItemButton, '3');
+    final five = find.widgetWithText(MenuItemButton, '5');
+    final row = tester.widget<MenuItemButton>(selected);
+    for (final state in [
+      WidgetState.selected,
+      WidgetState.focused,
+      WidgetState.hovered,
+    ]) {
+      expect(row.style!.shape!.resolve({state}), isA<StadiumBorder>());
+    }
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(
+      Focus.of(
+        tester.element(find.descendant(of: five, matching: find.text('5'))),
+      ).hasFocus,
+      isTrue,
+    );
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    final one = find.widgetWithText(MenuItemButton, '1');
+    await mouse.moveTo(tester.getCenter(one));
+    await tester.pumpAndSettle();
+    expect(
+      Focus.of(
+        tester.element(find.descendant(of: one, matching: find.text('1'))),
+      ).hasFocus,
+      isTrue,
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.byType(MenuItemButton), findsNothing);
+    expect(
+      find.descendant(of: field, matching: find.text('1')),
+      findsOneWidget,
+    );
+    await mouse.removePointer();
+  }, variant: TargetPlatformVariant({TargetPlatform.macOS}));
+
   testWidgets('settings About expands left while the icon stays anchored', (
     tester,
   ) async {
@@ -366,17 +430,23 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('sidebar-settings')));
     await tester.pumpAndSettle();
+    final appearance = find.byKey(const ValueKey('settings-interface'));
+    final colors = Theme.of(tester.element(appearance)).colorScheme;
+    for (final thumb in tester.widgetList<CatalogSelectionThumb>(
+      find.descendant(
+        of: appearance,
+        matching: find.byType(CatalogSelectionThumb),
+      ),
+    )) {
+      expect(thumb.color, colors.primary);
+    }
     final off = find.byKey(const ValueKey('settings-animations-false'));
     await tester.ensureVisible(off);
     await tester.tap(off);
     await tester.pumpAndSettle();
     expect(
-      tester
-          .widget<SegmentedButton<bool>>(
-            find.byKey(const ValueKey('settings-animations')),
-          )
-          .selected,
-      {false},
+      tester.getSemantics(off).flagsCollection.isSelected,
+      Tristate.isTrue,
     );
     expect(saved?.tvAnimations, isFalse);
     expect(Preferences.fromJson(saved!.toJson()).tvAnimations, isFalse);

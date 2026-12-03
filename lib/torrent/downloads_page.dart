@@ -434,49 +434,28 @@ class _DownloadLimitsCardState extends State<DownloadLimitsCard> {
     List<int> options,
     void Function(int) changed,
     String Function(int) format,
-  ) => SizedBox(
-    width: 320,
-    child: InputDecorator(
-      decoration: InputDecoration(
-        enabled: !busy,
-        labelText: label,
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<int>(
-          key: ValueKey('limit-$id'),
-          value: value,
-          isExpanded: true,
-          isDense: true,
-          items: [
-            // Keep a legacy custom limit until the user chooses a preset.
-            if (!options.contains(value))
-              DropdownMenuItem(
-                value: value,
-                child: Text('${tr('Текущее', 'Current')}: ${format(value)}'),
-              ),
-            for (final option in options)
-              DropdownMenuItem(
-                value: option,
-                child: option == 0
-                    ? Semantics(
-                        label: tr('Без ограничений', 'Unlimited'),
-                        excludeSemantics: true,
-                        child: const Icon(Icons.all_inclusive, size: 24),
-                      )
-                    : Text(format(option)),
-              ),
-          ],
-          onChanged: busy
-              ? null
-              : (v) => setState(() {
-                  dirty = true;
-                  changed(v!);
-                }),
-        ),
-      ),
-    ),
-  );
+  ) {
+    String caption(int option) {
+      if (option == 0) return tr('Без ограничений', 'Unlimited');
+      if (options.contains(option)) return format(option);
+      return '${tr('Текущее', 'Current')}: ${format(option)}';
+    }
+
+    return _LimitPicker(
+      key: ValueKey('limit-$id'),
+      label: label,
+      value: value,
+      // Preserve custom limits from existing profiles.
+      options: [if (!options.contains(value)) value, ...options],
+      caption: caption,
+      onChanged: busy
+          ? null
+          : (option) => setState(() {
+              dirty = true;
+              changed(option);
+            }),
+    );
+  }
 
   @override
   Widget build(BuildContext context) => Card(
@@ -486,7 +465,7 @@ class _DownloadLimitsCardState extends State<DownloadLimitsCard> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            tr('Ограничения загрузки', 'Download limits'),
+            tr('Загрузки', 'Downloads'),
             style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 24),
@@ -526,15 +505,172 @@ class _DownloadLimitsCardState extends State<DownloadLimitsCard> {
           const SizedBox(height: 20),
           Align(
             alignment: Alignment.centerRight,
-            child: FilledButton(
+            child: DesktopActionButton(
+              icon: Icons.check_rounded,
+              label: busy
+                  ? tr('Сохранение…', 'Saving…')
+                  : tr('Сохранить', 'Save'),
+              alwaysExpanded: true,
               onPressed: busy ? null : save,
-              child: Text(
-                busy ? tr('Сохранение…', 'Saving…') : tr('Сохранить', 'Save'),
-              ),
             ),
           ),
         ],
       ),
     ),
   );
+}
+
+class _LimitPicker extends StatefulWidget {
+  const _LimitPicker({
+    required super.key,
+    required this.label,
+    required this.value,
+    required this.options,
+    required this.caption,
+    required this.onChanged,
+  });
+  final String label;
+  final int value;
+  final List<int> options;
+  final String Function(int) caption;
+  final ValueChanged<int>? onChanged;
+
+  @override
+  State<_LimitPicker> createState() => _LimitPickerState();
+}
+
+class _LimitPickerState extends State<_LimitPicker> {
+  final anchorFocus = FocusNode();
+
+  @override
+  void dispose() {
+    anchorFocus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    const shape = StadiumBorder();
+    final selected = widget.value;
+    return SizedBox(
+      width: 320,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(widget.label),
+          const SizedBox(height: 8),
+          LayoutBuilder(
+            builder: (context, bounds) => MenuAnchor(
+              childFocusNode: anchorFocus,
+              crossAxisUnconstrained: false,
+              style: MenuStyle(
+                fixedSize: WidgetStatePropertyAll(
+                  Size.fromWidth(bounds.maxWidth),
+                ),
+                elevation: const WidgetStatePropertyAll(1),
+                padding: const WidgetStatePropertyAll(EdgeInsets.all(6)),
+                backgroundColor: WidgetStatePropertyAll(
+                  colors.surfaceContainerHigh,
+                ),
+                side: WidgetStatePropertyAll(
+                  BorderSide(color: colors.outlineVariant),
+                ),
+                shape: WidgetStatePropertyAll(
+                  RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                ),
+              ),
+              alignmentOffset: const Offset(0, 4),
+              builder: (context, menu, _) => Semantics(
+                label: widget.label,
+                expanded: menu.isOpen,
+                child: OutlinedButton(
+                  focusNode: anchorFocus,
+                  style: OutlinedButton.styleFrom(
+                    shape: shape,
+                    backgroundColor: colors.surfaceContainerHigh,
+                    foregroundColor: colors.onSurface,
+                    minimumSize: const Size.fromHeight(48),
+                    side: BorderSide(
+                      color: colors.outlineVariant.withValues(alpha: .65),
+                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                  ),
+                  onPressed: widget.onChanged == null
+                      ? null
+                      : () {
+                          menu.isOpen ? menu.close() : menu.open();
+                        },
+                  child: Row(
+                    children: [
+                      if (selected == 0) ...[
+                        const Icon(Icons.all_inclusive, size: 18),
+                        const SizedBox(width: 8),
+                      ],
+                      Expanded(
+                        child: Text(
+                          widget.caption(selected),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      Icon(
+                        menu.isOpen
+                            ? Icons.expand_less_rounded
+                            : Icons.expand_more_rounded,
+                        size: 20,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              menuChildren: [
+                for (final option in widget.options)
+                  MenuItemButton(
+                    autofocus: option == selected,
+                    onPressed: widget.onChanged == null
+                        ? null
+                        : () => widget.onChanged!(option),
+                    leadingIcon: option == 0
+                        ? const Icon(Icons.all_inclusive, size: 18)
+                        : null,
+                    trailingIcon: option == selected
+                        ? const Icon(Icons.check_rounded, size: 18)
+                        : null,
+                    clipBehavior: Clip.antiAlias,
+                    style:
+                        MenuItemButton.styleFrom(
+                          shape: shape,
+                          minimumSize: const Size(0, 40),
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          foregroundColor: option == selected
+                              ? colors.primary
+                              : colors.onSurface,
+                          backgroundColor: option == selected
+                              ? colors.primaryContainer
+                              : Colors.transparent,
+                          overlayColor: colors.primary,
+                          textStyle: theme.textTheme.bodyMedium,
+                        ).copyWith(
+                          side: WidgetStateProperty.resolveWith(
+                            (states) => states.contains(WidgetState.focused)
+                                ? BorderSide(color: colors.primary, width: 1.5)
+                                : BorderSide.none,
+                          ),
+                        ),
+                    child: Semantics(
+                      selected: option == selected,
+                      child: Text(widget.caption(option)),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

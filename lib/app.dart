@@ -26,6 +26,7 @@ import 'settings/license_document.dart';
 import 'theme/freescene_theme.dart';
 import 'widgets/catalog_style.dart';
 import 'widgets/desktop_controls.dart';
+import 'widgets/desktop_segmented_control.dart';
 import 'widgets/voice_search_dialog.dart';
 import 'widgets/release_changelog.dart';
 import 'catalog/catalog_models.dart';
@@ -114,6 +115,8 @@ class _FreeSceneBootstrapState extends State<FreeSceneBootstrap> {
           savePreferences: widget.store.save,
           nativeService: const NativeTorrentService(),
           catalogRepository: _catalogRepository,
+          createSearchRepository: () =>
+              ProviderSetup.current.createCatalog(android: false),
           updates: _updates,
           favorites: _favorites,
           queue: _queue,
@@ -153,6 +156,7 @@ class FreeSceneApp extends StatefulWidget {
     this.nativeService,
     this.showChangelogOnStartup = false,
     this.catalogRepository,
+    this.createSearchRepository,
     this.updates,
     this.favorites,
     this.queue,
@@ -163,6 +167,7 @@ class FreeSceneApp extends StatefulWidget {
   final NativeTorrentService? nativeService;
   final bool showChangelogOnStartup;
   final CatalogRepository? catalogRepository;
+  final CatalogRepository Function()? createSearchRepository;
   final TrackerUpdates? updates;
   final FavoritesController? favorites;
   final QueueController? queue;
@@ -263,10 +268,11 @@ class _FreeSceneAppState extends State<FreeSceneApp>
       if (mounted) _torrents?.start();
     });
     if (widget.catalogRepository != null) {
-      widget.catalogRepository!.configureProviders(_preferences.providers);
       widget.updates?.configure(_preferences.providers);
       _catalog = CatalogController(
         widget.catalogRepository!,
+        createSearchRepository: widget.createSearchRepository,
+        enabledProviders: _preferences.providers,
         english: _preferences.english,
         updates: widget.updates,
         favorites: _favorites,
@@ -536,7 +542,7 @@ class _FreeSceneAppState extends State<FreeSceneApp>
       builder: (context) => CatalogFilterDialog(
         initial: _catalog!.filter,
         english: _preferences.english,
-        kind: _catalog!.kind,
+        kind: _catalog!.globalSearch ? null : _catalog!.kind,
       ),
     );
     if (mounted && filter != null) await _catalog!.browse(filter: filter);
@@ -1154,40 +1160,32 @@ class _FreeSceneAppState extends State<FreeSceneApp>
                     const SizedBox(height: 16),
                     _settingControl(
                       text('Язык', 'Language'),
-                      SegmentedButton<AppLanguage>(
+                      DesktopSegmentedControl<AppLanguage>(
                         segments: const [
-                          ButtonSegment(
-                            value: AppLanguage.ru,
-                            label: Text('Русский'),
-                          ),
-                          ButtonSegment(
-                            value: AppLanguage.en,
-                            label: Text('English'),
-                          ),
+                          DesktopSegment(AppLanguage.ru, 'Русский'),
+                          DesktopSegment(AppLanguage.en, 'English'),
                         ],
-                        selected: {_preferences.language},
-                        onSelectionChanged: (value) => _update(
-                          _preferences.copyWith(language: value.single),
-                        ),
+                        value: _preferences.language,
+                        onChanged: (value) =>
+                            _update(_preferences.copyWith(language: value)),
                       ),
                     ),
                     _settingControl(
                       text('Тема', 'Theme'),
-                      SegmentedButton<AppAppearance>(
+                      DesktopSegmentedControl<AppAppearance>(
                         segments: [
-                          ButtonSegment(
-                            value: AppAppearance.light,
-                            label: Text(text('Светлая', 'Light')),
+                          DesktopSegment(
+                            AppAppearance.light,
+                            text('Светлая', 'Light'),
                           ),
-                          ButtonSegment(
-                            value: AppAppearance.dark,
-                            label: Text(text('Тёмная', 'Dark')),
+                          DesktopSegment(
+                            AppAppearance.dark,
+                            text('Тёмная', 'Dark'),
                           ),
                         ],
-                        selected: {_preferences.appearance},
-                        onSelectionChanged: (value) => _update(
-                          _preferences.copyWith(appearance: value.single),
-                        ),
+                        value: _preferences.appearance,
+                        onChanged: (value) =>
+                            _update(_preferences.copyWith(appearance: value)),
                       ),
                     ),
                     _toggleSetting(
@@ -1220,17 +1218,14 @@ class _FreeSceneAppState extends State<FreeSceneApp>
                     ),
                     _settingControl(
                       text('Масштаб', 'Scale'),
-                      SegmentedButton<int>(
+                      DesktopSegmentedControl<int>(
                         segments: [
                           for (final value in [100, 125, 150])
-                            ButtonSegment(
-                              value: value,
-                              label: Text('$value %'),
-                            ),
+                            DesktopSegment(value, '$value %'),
                         ],
-                        selected: {_preferences.scale},
-                        onSelectionChanged: (value) =>
-                            _update(_preferences.copyWith(scale: value.single)),
+                        value: _preferences.scale,
+                        onChanged: (value) =>
+                            _update(_preferences.copyWith(scale: value)),
                       ),
                     ),
                   ],
@@ -1275,19 +1270,19 @@ class _FreeSceneAppState extends State<FreeSceneApp>
                       ),
                     Padding(
                       padding: const EdgeInsets.all(8),
-                      child: FilledButton.icon(
+                      child: DesktopActionButton(
+                        key: const ValueKey('settings-request-permissions'),
+                        alwaysExpanded: true,
+                        icon: Icons.admin_panel_settings_outlined,
+                        label: text(
+                          'Перезапросить разрешения',
+                          'Request permissions again',
+                        ),
                         onPressed: widget.nativeService == null
                             ? null
                             : () => widget.nativeService!.call(
                                 'requestAppPermissions',
                               ),
-                        icon: const Icon(Icons.admin_panel_settings_outlined),
-                        label: Text(
-                          text(
-                            'Перезапросить разрешения',
-                            'Request permissions again',
-                          ),
-                        ),
                       ),
                     ),
                   ],
@@ -1376,21 +1371,19 @@ class _FreeSceneAppState extends State<FreeSceneApp>
     required ValueChanged<bool> onChanged,
   }) => _settingControl(
     label,
-    SegmentedButton<bool>(
+    DesktopSegmentedControl<bool>(
       key: ValueKey(id),
       segments: [
         for (final enabled in [true, false])
-          ButtonSegment(
-            value: enabled,
+          DesktopSegment(
+            enabled,
+            enabled ? text('Вкл.', 'On') : text('Выкл.', 'Off'),
             tooltip: enabled ? onTooltip : offTooltip,
-            label: Text(
-              enabled ? text('Вкл.', 'On') : text('Выкл.', 'Off'),
-              key: ValueKey('$id-$enabled'),
-            ),
+            key: ValueKey('$id-$enabled'),
           ),
       ],
-      selected: {value},
-      onSelectionChanged: (values) => onChanged(values.single),
+      value: value,
+      onChanged: onChanged,
     ),
   );
 
@@ -1402,7 +1395,7 @@ class _FreeSceneAppState extends State<FreeSceneApp>
       runSpacing: 8,
       children: [
         SizedBox(width: 100, child: Text(label)),
-        control,
+        SizedBox(width: 224, child: control),
       ],
     ),
   );
