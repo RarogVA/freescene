@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 /// Published in-app release notes, newest first.
-const currentReleaseVersion = '2.0.9';
+const currentReleaseVersion = '2.1.0';
 
 Map<String, List<(IconData, String)>> releaseNotes({
   required bool english,
@@ -9,6 +9,33 @@ Map<String, List<(IconData, String)>> releaseNotes({
   required bool mobile,
 }) => {
   currentReleaseVersion: [
+    (
+      Icons.play_circle_outline,
+      english
+          ? 'The orange new-episode mark on a title page is now a button. It opens the release that contains the new episode or film.'
+          : 'Оранжевый значок новой серии в карточке теперь кнопка. Он открывает раздачу, в которой есть новая серия или фильм.',
+    ),
+    (
+      Icons.sort_rounded,
+      english
+          ? 'New releases stay at the top of the source list. Filters still apply, and matching new releases remain on top.'
+          : 'Новые раздачи закреплены вверху списка источников. Фильтры продолжают работать, а подходящие под них новинки остаются сверху.',
+    ),
+    (
+      Icons.check_circle_outline,
+      english
+          ? 'The mark clears after a successful launch, not just from opening the card. With several new items it stays until all of them are opened.'
+          : 'Отметка снимается после успешного запуска, а не от открытия карточки. Если новинок несколько, она держится, пока не открыты все.',
+    ),
+    if (tv)
+      (
+        Icons.tv_rounded,
+        english
+            ? 'On Android TV the update action is a separate focus stop. Arrow keys and Back return to the expected row.'
+            : 'На Android TV кнопка обновления — отдельная фокус-остановка. Стрелки и «Назад» возвращают к ожидаемой строке.',
+      ),
+  ],
+  '2.0.9': [
     (
       Icons.search_rounded,
       english
