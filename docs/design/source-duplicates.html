@@ -1,0 +1,969 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FreeScene · Дубли источников: группировка</title>
+<style>
+:root {
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --doc-bg: #08080a; --doc-panel: #111114; --doc-panel-2: #17171b; --doc-line: #26262d;
+  --doc-text: #f2f2f5; --doc-muted: #9494a2; --doc-accent: #bdb3ff; --doc-warm: #ffc18a;
+  --app-surface: #1b1b1d; --app-low: #232325; --app-c: #2c2c2f; --app-high: #303033;
+  --app-highest: #3a3a40; --app-on: #eeeef0; --app-muted: #bdbdc5; --app-outline: #4a4a50;
+  --app-primary: #bdb3ff; --app-on-primary: #241d46; --app-primary-c: #403951;
+  --film-ink: #b3d4ff; --film-fill: #2b4057; --series-ink: #9edbc3; --series-fill: #294438;
+  --b-provider: #9cb8d6; --b-size: #c1addb; --b-seeds: #91ba9b;
+  --update-bg: #703b1b; --update-fg: #ffc18a; --update-line: rgba(255,193,138,.5);
+  --update-wash: rgba(112,59,27,.24); --update-hint: #ffc18a;
+  --shadow: 0 34px 80px rgba(0,0,0,.6);
+}
+html[data-theme="light"] {
+  --app-surface: #f4f4f6; --app-low: #ededf0; --app-c: #fff; --app-high: #e8e8ed;
+  --app-highest: #fff; --app-on: #252731; --app-muted: #5d606c; --app-outline: #d4d4d8;
+  --app-primary: #6755b6; --app-on-primary: #fff; --app-primary-c: #e8e1fa;
+  --film-ink: #28547f; --film-fill: #dfedfc; --series-ink: #245e49; --series-fill: #dbefe5;
+  --b-provider: #42698e; --b-size: #70508c; --b-seeds: #3f7250;
+  --update-hint: #8a4a22;
+  --shadow: 0 30px 70px rgba(30,25,60,.18);
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--doc-bg); color: var(--doc-text); font-family: var(--font); font-size: 15px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+img { display: block; }
+.ic { width: 20px; height: 20px; fill: currentColor; flex: none; }
+code { padding: 1px 5px; border-radius: 5px; background: var(--doc-panel-2); border: 1px solid var(--doc-line); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .92em; color: var(--doc-text); }
+.wrap { max-width: 1330px; margin: 0 auto; padding: 0 24px 100px; }
+
+.toc { position: sticky; top: 0; z-index: 100; display: flex; align-items: center; gap: 22px; margin: 0 -24px; padding: 13px 24px; background: rgba(8,8,10,.84); backdrop-filter: blur(16px); border-bottom: 1px solid var(--doc-line); }
+.toc .brand { font-size: 12px; font-weight: 800; letter-spacing: .18em; color: var(--doc-accent); }
+.toc nav { display: flex; gap: 20px; flex: 1; flex-wrap: wrap; }
+.toc nav a { color: var(--doc-muted); text-decoration: none; font-size: 13px; }
+.toc nav a:hover { color: var(--doc-text); }
+.theme-switch { display: flex; gap: 3px; padding: 3px; border: 1px solid var(--doc-line); border-radius: 999px; background: var(--doc-panel); }
+.theme-switch button { padding: 6px 12px; border-radius: 999px; font-size: 12px; color: var(--doc-muted); }
+.theme-switch button.active { background: var(--doc-accent); color: #1a1428; font-weight: 700; }
+
+.head { padding: 60px 0 8px; }
+.eyebrow { display: flex; align-items: center; gap: 10px; font-size: 11.5px; font-weight: 800; letter-spacing: .22em; text-transform: uppercase; color: var(--doc-accent); }
+.eyebrow .dot { width: 8px; height: 8px; border-radius: 4px; background: var(--doc-accent); box-shadow: 0 0 14px var(--doc-accent); }
+h1 { margin: 18px 0 20px; font-size: clamp(40px, 4.6vw, 58px); line-height: 1.02; letter-spacing: -.035em; font-weight: 700; }
+h1 em { font-style: normal; color: var(--doc-accent); }
+.lead { max-width: 940px; margin: 0 0 26px; font-size: 18px; line-height: 1.62; color: var(--doc-muted); }
+.lead b { color: var(--doc-text); font-weight: 600; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip-doc { padding: 7px 12px; border: 1px solid var(--doc-line); border-radius: 999px; background: var(--doc-panel); color: var(--doc-muted); font-size: 12.5px; }
+.chip-doc.warm { color: var(--doc-warm); border-color: rgba(255,193,138,.28); background: rgba(112,59,27,.16); }
+
+.sec { margin-top: 76px; }
+.sec-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; margin-bottom: 26px; }
+.sec-kicker { font-size: 11.5px; font-weight: 800; letter-spacing: .2em; text-transform: uppercase; color: var(--doc-accent); }
+h2 { margin: 10px 0 10px; font-size: 32px; line-height: 1.1; letter-spacing: -.02em; }
+.sub { max-width: 900px; margin: 0; color: var(--doc-muted); font-size: 15.5px; }
+aside.devtag { display: flex; gap: 8px; flex: none; flex-wrap: wrap; justify-content: flex-end; }
+.devtag span { padding: 6px 10px; border: 1px solid var(--doc-line); border-radius: 999px; background: var(--doc-panel); color: var(--doc-muted); font-size: 11.5px; white-space: nowrap; }
+
+.compare { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.variant { display: flex; flex-direction: column; padding: 20px; border: 1px solid var(--doc-line); border-radius: 18px; background: var(--doc-panel); }
+.variant.rec { border-color: rgba(189,179,255,.55); box-shadow: 0 0 0 1px rgba(189,179,255,.12) inset; background: linear-gradient(180deg, rgba(64,57,81,.22), transparent 60%), var(--doc-panel); }
+.variant .vk { display: flex; align-items: center; justify-content: space-between; font-size: 11px; font-weight: 800; letter-spacing: .16em; color: var(--doc-muted); }
+.variant.rec .vk { color: var(--doc-accent); }
+.variant h3 { margin: 10px 0 6px; font-size: 17px; }
+.variant p { margin: 0 0 16px; color: var(--doc-muted); font-size: 13.5px; line-height: 1.5; }
+.variant .mini { margin-top: auto; display: flex; flex-direction: column; gap: 8px; }
+.variant .pros { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--doc-line); font-size: 12.5px; color: var(--doc-muted); }
+.variant .pros b { color: var(--doc-text); }
+.rec-chip { padding: 4px 8px; border-radius: 999px; background: var(--doc-accent); color: #1a1428; font-size: 10px; font-weight: 800; letter-spacing: .06em; }
+.mini-source { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 6px 10px; border: 1px solid var(--app-outline); border-radius: 10px; background: var(--app-c); color: var(--app-on); font-size: 11.5px; }
+.mini-source .prov { margin-left: auto; color: var(--app-muted); font-size: 10.5px; white-space: nowrap; }
+.mini-source.grouped { border-color: var(--update-line); background: linear-gradient(90deg, var(--update-wash), transparent 60%), var(--app-c); }
+.mini-source .cnt { display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 6px; background: var(--app-primary-c); color: var(--app-primary); font-size: 10px; font-weight: 700; }
+.mini-more { min-height: 30px; padding: 6px 10px; border: 1px dashed var(--app-outline); border-radius: 10px; color: var(--app-muted); font-size: 11px; display: flex; align-items: center; gap: 6px; }
+
+.rules { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.rule { padding: 20px; border: 1px solid var(--doc-line); border-radius: 18px; background: var(--doc-panel); }
+.rule .rk { font-size: 11px; font-weight: 800; letter-spacing: .16em; color: var(--doc-accent); }
+.rule h3 { margin: 10px 0 8px; font-size: 17px; }
+.rule p { margin: 0 0 14px; color: var(--doc-muted); font-size: 13px; line-height: 1.5; }
+.rule .demo { padding: 12px; border-radius: 12px; background: var(--doc-panel-2); border: 1px solid var(--doc-line); }
+.formula { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.fchip { padding: 4px 8px; border-radius: 7px; border: 1px solid var(--app-outline); background: var(--app-c); color: var(--app-on); font-size: 10.5px; }
+.fplus { color: var(--doc-muted); font-size: 11px; }
+.brackets { display: flex; gap: 10px; align-items: stretch; }
+.brackets .lane { display: flex; flex-direction: column; gap: 6px; flex: 1; }
+.brackets .arrow { display: grid; place-items: center; color: var(--doc-accent); font-size: 16px; }
+.brackets .lane.right { justify-content: center; }
+.brackets .group-box { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--update-line); border-radius: 10px; background: var(--update-wash); }
+.note-line { display: flex; gap: 8px; align-items: flex-start; margin-top: 14px; color: var(--doc-muted); font-size: 12px; }
+.note-line .ic { width: 16px; height: 16px; color: var(--doc-warm); margin-top: 1px; }
+.callout { display: flex; gap: 14px; margin-top: 16px; padding: 16px 18px; border: 1px solid rgba(255,193,138,.3); border-radius: 16px; background: rgba(112,59,27,.16); }
+.callout .ic { width: 22px; height: 22px; color: var(--doc-warm); margin-top: 1px; }
+.callout b { color: var(--doc-warm); }
+.callout p { margin: 4px 0 0; color: var(--doc-muted); font-size: 14px; }
+
+/* app surfaces */
+.app { background: var(--app-surface); color: var(--app-on); font-size: 14px; }
+.mac-shot { position: relative; width: 1240px; max-width: 100%; border-radius: 16px; overflow: hidden; background: var(--app-surface); color: var(--app-on); border: 1px solid rgba(255,255,255,.09); box-shadow: var(--shadow); }
+html[data-theme="light"] .mac-shot { border-color: rgba(20,20,30,.14); }
+.mac-bar { position: relative; display: flex; align-items: center; height: 38px; padding: 0 16px; background: var(--app-low); border-bottom: 1px solid rgba(128,128,142,.16); }
+.lights { display: flex; gap: 8px; }
+.lights i { width: 12px; height: 12px; border-radius: 6px; display: block; }
+.lights .r { background: #ff5f57; } .lights .y { background: #febc2e; } .lights .g { background: #28c840; }
+.mac-title { position: absolute; left: 50%; transform: translateX(-50%); font-size: 12px; color: var(--app-muted); opacity: .8; }
+.mac-body { display: flex; height: 792px; }
+.rail { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 76px; flex: none; margin: 8px 0 8px 8px; padding: 20px 0 12px; background: var(--app-low); border-radius: 24px; }
+.rail .ri { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 22px; color: var(--app-muted); }
+.rail .ri.on { background: var(--app-primary-c); color: var(--app-primary); }
+.rail .ri .ic { width: 21px; height: 21px; }
+.rail .spacer { flex: 1; }
+.rail .logo { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: linear-gradient(135deg, #9a8bff, #5a47b8); color: #fff; font-size: 16px; font-weight: 800; }
+.main { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.topbar { display: flex; align-items: center; gap: 14px; padding: 14px 24px 0; flex: none; }
+.filter-round { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 22px; background: var(--app-c); }
+.search-pill { display: flex; align-items: center; gap: 10px; flex: 1; height: 44px; padding: 0 16px; border: 1px solid var(--app-outline); border-radius: 22px; background: var(--app-c); color: var(--app-muted); font-size: 14px; }
+.search-pill .grow { flex: 1; }
+.search-pill .ic { width: 20px; height: 20px; opacity: .75; }
+.page { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 6px 24px 0; }
+.crumbs { display: flex; align-items: center; gap: 16px; height: 50px; flex: none; }
+.back { display: flex; align-items: center; gap: 8px; color: var(--app-primary); font-size: 13.5px; font-weight: 600; }
+.kindswitch { display: flex; gap: 2px; margin: 0 auto; padding: 4px; border-radius: 22px; background: var(--app-high); }
+.kind { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 22px; border-radius: 17px; color: var(--app-muted); font-size: 13px; }
+.kind.on { background: var(--app-primary); color: var(--app-on-primary); font-weight: 600; }
+.top-actions { display: flex; gap: 8px; }
+.round { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 20px; background: var(--app-c); border: 1px solid var(--app-outline); color: var(--app-on); }
+.title-strip { display: flex; align-items: center; gap: 18px; flex: none; padding: 14px 20px; border-radius: 24px; border: 1px solid var(--app-outline); background: linear-gradient(135deg, var(--app-high), var(--app-low)); }
+.title-strip img { width: 72px; height: 108px; border-radius: 10px; object-fit: cover; flex: none; }
+.tinfo { flex: 1; min-width: 0; }
+.kicker { font-size: 10px; font-weight: 800; letter-spacing: 2px; color: var(--app-primary); }
+.tt { margin: 5px 0 6px; font-size: 24px; line-height: 1.1; font-weight: 700; }
+.meta { color: var(--app-primary); font-size: 13px; }
+.title-actions { display: flex; gap: 8px; }
+.btn { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px; border-radius: 17px; border: 1px solid var(--app-outline); background: var(--app-c); color: var(--app-on); font-size: 12.5px; }
+.btn .ic { width: 16px; height: 16px; }
+.srcbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 14px; flex: none; }
+.field { display: flex; align-items: center; gap: 8px; width: 260px; height: 38px; padding: 0 14px; border: 1px solid var(--app-outline); border-radius: 19px; background: var(--app-high); color: var(--app-muted); font-size: 12.5px; }
+.field .ic { width: 17px; height: 17px; opacity: .7; }
+.pchip { display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 17px; background: var(--app-primary-c); color: var(--app-primary); font-size: 12px; font-weight: 600; }
+.found { margin-left: auto; color: var(--app-muted); font-size: 12px; }
+.picker { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px; border-radius: 19px; background: var(--app-high); border: 1px solid var(--app-outline); font-size: 12.5px; }
+.picker .ic { width: 17px; height: 17px; color: var(--app-muted); }
+.src-list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+
+.src-row { position: relative; display: flex; align-items: center; gap: 10px; min-height: 58px; padding: 0 12px 0 14px; border-radius: 24px; background: var(--app-c); border: 1px solid var(--app-outline); }
+.src-row.new { border-color: var(--update-line); background: linear-gradient(90deg, var(--update-wash), transparent 48%), var(--app-c); }
+.group-icon { position: relative; display: grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: 10px; background: var(--app-primary-c); color: var(--app-primary); }
+.group-icon .ic { width: 18px; height: 18px; }
+.group-icon em { position: absolute; top: -6px; right: -6px; display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: var(--app-primary); color: var(--app-on-primary); font-size: 10px; font-style: normal; font-weight: 800; }
+.src-main { flex: 1; min-width: 0; }
+.src-main b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 700; }
+.src-main span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--app-muted); }
+.provs { display: flex; gap: 5px; flex: none; }
+.prov { display: flex; align-items: center; gap: 5px; height: 24px; padding: 0 7px; border-radius: 7px; border: 1px solid color-mix(in srgb, var(--b-provider) 30%, transparent); background: color-mix(in srgb, var(--b-provider) 12%, transparent); color: var(--b-provider); font-size: 10.5px; white-space: nowrap; }
+.prov::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .8; }
+.ep { width: 76px; flex: none; color: var(--app-muted); font-size: 12.5px; }
+.src-update { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 13px; flex: none; border: 1px solid var(--update-line); border-radius: 18px; background: var(--update-bg); color: var(--update-fg); font-size: 12px; font-weight: 700; box-shadow: 0 5px 14px rgba(0,0,0,.25); }
+.src-update .ic { width: 15px; height: 15px; }
+.src-more { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; flex: none; border: 1px solid var(--app-outline); border-radius: 16px; background: var(--app-high); color: var(--app-muted); font-size: 11.5px; white-space: nowrap; }
+.src-more .ic { width: 15px; height: 15px; }
+.src-tag { display: inline-flex; align-items: center; height: 24px; padding: 0 8px; flex: none; border-radius: 7px; border: 1px solid var(--app-outline); color: var(--app-muted); font-size: 10.5px; white-space: nowrap; }
+.src-tag.warm { color: var(--update-fg); border-color: var(--update-line); background: var(--update-wash); }
+.eye { display: grid; place-items: center; width: 38px; height: 38px; flex: none; border-radius: 19px; color: var(--app-muted); }
+.eye .ic { width: 19px; height: 19px; }
+.pin { position: absolute; z-index: 40; display: grid; place-items: center; width: 25px; height: 25px; border-radius: 50%; background: var(--doc-accent); color: #1b1330; font-size: 11.5px; font-weight: 800; box-shadow: 0 0 0 4px rgba(189,179,255,.17), 0 8px 18px rgba(0,0,0,.5); pointer-events: none; }
+.src-subs { margin: -2px 0 0 18px; padding: 6px 0 2px 14px; border-left: 2px solid var(--app-primary-c); display: flex; flex-direction: column; gap: 6px; }
+.src-sub { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 6px 12px; border-radius: 14px; background: var(--app-low); border: 1px solid var(--app-outline); }
+.src-sub .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--b-provider); flex: none; }
+.sub-main { flex: 1; min-width: 0; }
+.sub-main b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 600; }
+.sub-main span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--app-muted); }
+.sub-watch { display: flex; align-items: center; gap: 5px; height: 30px; padding: 0 12px; flex: none; border-radius: 15px; background: var(--app-primary); color: var(--app-on-primary); font-size: 11.5px; font-weight: 700; }
+.sub-watch .ic { width: 14px; height: 14px; }
+
+/* phones */
+.phones { display: flex; justify-content: center; gap: 32px; flex-wrap: wrap; }
+.phone { width: 390px; flex: none; }
+.phone-frame { position: relative; width: 390px; height: 844px; padding: 11px; border-radius: 56px; background: #060608; box-shadow: 0 40px 90px rgba(0,0,0,.6), inset 0 0 0 1px #2b2b33; }
+.phone-screen { position: relative; display: flex; flex-direction: column; width: 368px; height: 822px; overflow: hidden; border-radius: 46px; background: var(--app-surface); color: var(--app-on); }
+.statusbar { position: relative; z-index: 8; display: flex; align-items: center; justify-content: space-between; flex: none; height: 40px; padding: 0 22px; font-size: 11.5px; font-weight: 700; }
+.statusbar .sicons { display: flex; align-items: center; gap: 5px; }
+.statusbar .sicons .ic { width: 14px; height: 14px; }
+.p-camera { position: absolute; top: 11px; left: 50%; transform: translateX(-50%); width: 9px; height: 9px; border-radius: 50%; background: #000; box-shadow: inset 0 0 0 1px #26262e; z-index: 9; }
+.p-toolbar { display: flex; align-items: center; gap: 8px; flex: none; padding: 2px 16px 8px; }
+.p-round { display: grid; place-items: center; width: 40px; height: 40px; flex: none; border-radius: 20px; background: var(--app-c); border: 1px solid var(--app-outline); color: var(--app-on); }
+.p-search { display: flex; align-items: center; gap: 9px; flex: 1; min-width: 0; height: 44px; padding: 0 14px; border: 1px solid var(--app-outline); border-radius: 22px; background: var(--app-c); color: var(--app-muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; }
+.p-scroll { flex: 1; min-height: 0; overflow: hidden; padding: 0 16px; }
+.p-title { margin: 2px 0 6px; font-size: 24px; font-weight: 800; line-height: 1.1; }
+.p-meta { color: var(--app-primary); font-size: 12.5px; }
+.p-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.p-chip { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 11px; border-radius: 16px; background: var(--app-primary-c); color: var(--app-primary); font-size: 11.5px; font-weight: 600; }
+.p-pickers { display: flex; gap: 8px; margin-top: 10px; }
+.p-picker { display: flex; align-items: center; gap: 8px; flex: 1; height: 40px; padding: 0 12px; border: 1px solid var(--app-outline); border-radius: 20px; background: var(--app-high); font-size: 12px; }
+.p-picker .ic { width: 17px; height: 17px; color: var(--app-muted); }
+.p-card { margin-top: 10px; padding: 12px; border: 1px solid var(--app-outline); border-radius: 14px; background: var(--app-low); }
+.p-card-title { font-size: 12.5px; font-weight: 700; line-height: 1.35; }
+.p-card-sub { margin-top: 3px; color: var(--app-muted); font-size: 10.5px; }
+.p-card-actions { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.p-group { margin-top: 10px; padding: 12px; border: 1px solid var(--update-line); border-radius: 14px; background: linear-gradient(180deg, var(--update-wash), transparent 42%), var(--app-low); }
+.p-group-head { display: flex; flex-direction: column; gap: 7px; }
+.p-group-title { font-size: 13px; font-weight: 700; line-height: 1.35; }
+.p-group-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--app-muted); font-size: 11px; }
+.p-count { padding: 3px 7px; border-radius: 6px; background: var(--app-primary-c); color: var(--app-primary); font-size: 10px; font-weight: 700; }
+.p-provs { display: flex; flex-wrap: wrap; gap: 4px; }
+.p-provs .prov { height: 22px; font-size: 9.5px; }
+.p-update-row { display: flex; align-items: center; gap: 9px; margin-top: 4px; }
+.p-update { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border: 1px solid var(--update-line); border-radius: 18px; background: var(--update-bg); color: var(--update-fg); font-size: 11.5px; font-weight: 700; }
+.p-update .ic { width: 14px; height: 14px; }
+.p-hint { color: var(--update-hint); font-size: 10.5px; }
+.p-disclosure { display: flex; align-items: center; justify-content: center; gap: 6px; height: 34px; margin-top: 6px; border: 1px dashed var(--app-outline); border-radius: 10px; color: var(--app-muted); font-size: 11px; }
+.p-actions { display: flex; align-items: center; gap: 8px; margin-top: 9px; }
+.p-btn { display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border: 1px solid var(--app-outline); border-radius: 18px; background: var(--app-high); font-size: 11.5px; font-weight: 600; }
+.p-btn.primary { background: var(--app-primary); color: var(--app-on-primary); border-color: transparent; }
+.p-btn .ic { width: 15px; height: 15px; }
+.p-spacer { flex: 1; }
+.p-eye { display: grid; place-items: center; width: 38px; height: 38px; flex: none; border: 1px solid var(--app-outline); border-radius: 19px; background: var(--app-high); color: var(--app-muted); }
+.p-sub { margin-top: 7px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--app-outline); background: var(--app-surface); }
+.p-sub .rowtop { display: flex; align-items: center; gap: 7px; }
+.p-sub .rowtop b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; }
+.p-sub .rowtop .prov { height: 20px; font-size: 9px; }
+.p-sub .rowbot { display: flex; align-items: center; gap: 6px; margin-top: 4px; color: var(--app-muted); font-size: 10px; }
+.p-sub .rowbot .p-btn { height: 28px; padding: 0 9px; font-size: 10px; margin-left: auto; }
+.p-nav { display: flex; flex: none; margin: 6px 8px 10px; padding: 4px; border: 1px solid var(--app-outline); border-radius: 30px; background: var(--app-low); }
+.p-nav .item { display: flex; flex-direction: column; align-items: center; gap: 3px; flex: 1; padding: 7px 0; border-radius: 24px; color: var(--app-muted); font-size: 9.5px; }
+.p-nav .item .ic { width: 21px; height: 21px; }
+.p-nav .item.on { background: var(--app-primary-c); color: var(--app-primary); }
+.p-label { margin-top: 15px; text-align: center; }
+.p-label b { display: block; font-size: 15px; }
+.p-label span { color: var(--doc-muted); font-size: 12.5px; }
+
+/* TV */
+.tv-shot { position: relative; width: 1280px; max-width: 100%; height: 720px; overflow: hidden; border: 1px solid #2a2a31; border-radius: 10px; background: #141416; box-shadow: var(--shadow); color: var(--app-on); }
+.tv-shot::after { content: ""; position: absolute; inset: 0; border-radius: 10px; box-shadow: inset 0 0 120px rgba(0,0,0,.55); pointer-events: none; }
+html[data-theme="light"] .tv-shot::after { box-shadow: none; }
+.tv-body { display: flex; height: 100%; background: var(--app-surface); }
+.tv-rail { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 92px; flex: none; padding: 24px 0 18px; background: var(--app-low); }
+.tv-rail .titem { display: grid; place-items: center; width: 54px; height: 54px; border-radius: 27px; color: var(--app-muted); }
+.tv-rail .titem.on { background: var(--app-primary-c); color: var(--app-primary); }
+.tv-rail .titem .ic { width: 25px; height: 25px; }
+.tv-rail .spacer { flex: 1; }
+.tv-content { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.tv-toolbar { display: flex; align-items: center; gap: 12px; flex: none; padding: 20px 30px 0; }
+.tv-back { display: flex; align-items: center; gap: 10px; height: 50px; padding: 0 18px; border-radius: 25px; background: var(--app-c); border: 1px solid var(--app-outline); font-size: 15px; }
+.tv-search { display: flex; align-items: center; gap: 10px; flex: 1; height: 50px; padding: 0 20px; border: 1px solid var(--app-outline); border-radius: 25px; background: var(--app-c); color: var(--app-muted); font-size: 15px; }
+.tv-round { display: grid; place-items: center; width: 50px; height: 50px; flex: none; border-radius: 25px; background: var(--app-c); border: 1px solid var(--app-outline); }
+.tv-page { flex: 1; min-height: 0; padding: 16px 30px 0; }
+.tv-hero { display: flex; gap: 24px; padding: 16px 20px; border-radius: 26px; border: 1px solid var(--app-outline); background: linear-gradient(135deg, var(--app-high), var(--app-low)); }
+.tv-hero img { width: 112px; height: 168px; flex: none; border-radius: 12px; object-fit: cover; }
+.tv-h2 { margin: 6px 0 8px; font-size: 28px; line-height: 1.15; font-weight: 700; }
+.tv-meta { color: var(--app-primary); font-size: 13.5px; }
+.tv-syn { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin: 10px 0 0; font-size: 13.5px; line-height: 1.5; color: var(--app-muted); }
+.tv-section { margin: 16px 0 9px; font-size: 19px; font-weight: 600; }
+.tv-card { position: relative; display: flex; align-items: center; gap: 14px; padding: 10px 16px; margin-bottom: 8px; border-radius: 23px; background: var(--app-c); border: 1px solid var(--app-outline); }
+.tv-card.new { border-color: var(--update-line); background: linear-gradient(90deg, var(--update-wash), transparent 50%), var(--app-c); }
+.tv-card .tinfo2 { flex: 1; min-width: 0; }
+.tv-card .tinfo2 b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15.5px; }
+.tv-card .tinfo2 span { display: block; margin-top: 3px; color: var(--app-muted); font-size: 12px; }
+.tv-badge { display: flex; align-items: center; gap: 4px; height: 28px; padding: 0 8px; border-radius: 11px; border: 1px solid; font-size: 11.5px; }
+.tv-update { display: inline-flex; align-items: center; gap: 7px; height: 44px; padding: 0 16px; flex: none; border: 1px solid var(--update-line); border-radius: 22px; background: var(--update-bg); color: var(--update-fg); font-size: 13px; font-weight: 700; }
+.tv-update .ic { width: 17px; height: 17px; }
+.tv-more { display: inline-flex; align-items: center; gap: 7px; height: 42px; padding: 0 14px; flex: none; border: 1px solid var(--app-outline); border-radius: 21px; background: var(--app-high); color: var(--app-on); font-size: 12.5px; font-weight: 600; }
+.tv-more.focus { border-color: var(--app-primary); box-shadow: 0 0 0 3px var(--app-primary), 0 0 26px rgba(189,179,255,.35); background: var(--app-c); }
+.tv-eye { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 22px; border: 1px solid var(--app-outline); background: var(--app-high); color: var(--app-muted); }
+.tv-hints { position: absolute; right: 30px; bottom: 20px; display: flex; gap: 8px; z-index: 6; }
+.tv-hint { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 11px; border-radius: 16px; background: rgba(10,10,14,.66); border: 1px solid rgba(255,255,255,.16); color: rgba(255,255,255,.86); font-size: 11px; backdrop-filter: blur(8px); }
+.key { display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 5px; background: rgba(255,255,255,.16); font-size: 10px; font-weight: 700; }
+.tv-focus { margin-top: 14px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 14px 16px; border: 1px solid var(--doc-line); border-radius: 14px; background: var(--doc-panel); color: var(--doc-muted); font-size: 12.5px; }
+.fstep { display: inline-flex; align-items: center; gap: 7px; padding: 5px 9px; border: 1px solid var(--doc-line); border-radius: 8px; background: var(--doc-panel-2); color: var(--doc-text); font-size: 11.5px; }
+.fstep.on { border-color: var(--doc-accent); color: var(--doc-accent); }
+.tv-focus .arrow { color: var(--doc-muted); }
+
+.notes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 20px; }
+.notes.three { grid-template-columns: repeat(3, 1fr); }
+.note { display: flex; gap: 12px; padding: 16px 18px; border: 1px solid var(--doc-line); border-radius: 16px; background: var(--doc-panel); }
+.note .n { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 12px; background: var(--doc-accent); color: #1b1330; font-size: 12px; font-weight: 800; }
+.note b { display: block; margin-bottom: 4px; font-size: 14px; }
+.note p { margin: 0; color: var(--doc-muted); font-size: 13px; line-height: 1.5; }
+
+.flow { display: flex; align-items: stretch; gap: 10px; flex-wrap: wrap; }
+.fcard { flex: 1 1 180px; min-width: 170px; padding: 16px; border: 1px solid var(--doc-line); border-radius: 16px; background: var(--doc-panel); }
+.fcard .fk { font-size: 10.5px; font-weight: 800; letter-spacing: .14em; color: var(--doc-accent); }
+.fcard h4 { margin: 7px 0 5px; font-size: 14px; }
+.fcard p { margin: 0; color: var(--doc-muted); font-size: 12.5px; line-height: 1.5; }
+.fcard code { font-size: 11px; }
+
+.split { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.panel { padding: 20px; border: 1px solid var(--doc-line); border-radius: 18px; background: var(--doc-panel); }
+.panel h3 { margin: 0 0 10px; font-size: 16px; }
+.panel ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 9px; }
+.panel li { display: flex; gap: 9px; color: var(--doc-muted); font-size: 13.5px; line-height: 1.5; }
+.panel li::before { content: ""; flex: none; width: 5px; height: 5px; margin-top: 8px; border-radius: 50%; background: var(--doc-line); }
+.panel li b { color: var(--doc-text); font-weight: 600; }
+.plan { display: grid; grid-template-columns: 1.1fr 1fr; gap: 18px; }
+.stage { display: flex; gap: 12px; padding: 14px 0; border-top: 1px solid var(--doc-line); }
+.stage:first-of-type { border-top: 0; padding-top: 0; }
+.stage .num { display: grid; place-items: center; width: 26px; height: 26px; flex: none; border-radius: 9px; background: var(--doc-panel-2); border: 1px solid var(--doc-line); color: var(--doc-accent); font-size: 12px; font-weight: 800; }
+.stage b { display: block; font-size: 14px; }
+.stage p { margin: 3px 0 0; color: var(--doc-muted); font-size: 12.5px; line-height: 1.5; }
+.footer { margin-top: 70px; padding-top: 22px; border-top: 1px solid var(--doc-line); display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; color: var(--doc-muted); font-size: 12.5px; }
+
+@media (max-width: 1100px) {
+  .compare, .rules, .notes, .notes.three, .split, .plan { grid-template-columns: 1fr 1fr; }
+  .notes { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 760px) {
+  .compare, .rules, .notes, .notes.three, .split, .plan, .notes { grid-template-columns: 1fr; }
+  .toc nav { display: none; }
+  .sec-head { flex-direction: column; align-items: flex-start; }
+  .phones { gap: 20px; }
+  .tv-focus { align-items: flex-start; }
+}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-search" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></symbol>
+    <symbol id="i-filter" viewBox="0 0 24 24"><path d="M3 6h18v2H3V6zm3 5h12v2H6v-2zm4 5h4v2h-4v-2z"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7L8 5z"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-8a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></symbol>
+    <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></symbol>
+    <symbol id="i-playlist" viewBox="0 0 24 24"><path d="M3 6h12v2H3V6zm0 5h12v2H3v-2zm0 5h8v2H3v-2zm14-6h2v3h3v2h-3v3h-2v-3h-3v-2h3v-3z"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M11 13H5v-2h6V5h2v6h6v2h-6v6h-2v-6z"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="M11.99 18.54l-7.37-5.73L3 14.07l9 7 9-7-1.63-1.27-7.38 5.74zM12 16l7.36-5.73L21 9l-9-7-9 7 1.63 1.27L12 16z"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></symbol>
+    <symbol id="i-chev-down" viewBox="0 0 24 24"><path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/></symbol>
+    <symbol id="i-chev-up" viewBox="0 0 24 24"><path d="M7.41 15.41 12 10.83l4.59 4.58L18 14l-6-6-6 6 1.41 1.41z"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 3h6v6H4V3zm10 0h6v6h-6V3zM4 13h6v6H4v-6zm10 0h6v6h-6v-6z"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.47.41l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.31-.09.63-.09.94s.02.63.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61l-2.03-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></symbol>
+    <symbol id="i-history" viewBox="0 0 24 24"><path d="M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L8.96 12H6a7 7 0 1 1 2.05 4.95l-1.42 1.42A9 9 0 1 0 13 3zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z"/></symbol>
+    <symbol id="i-collapse" viewBox="0 0 24 24"><path d="M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12l4.58-4.59z"/></symbol>
+    <symbol id="i-tv" viewBox="0 0 24 24"><path d="M21 3H3a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5v2h8v-2h5a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm0 14H3V5h18v12z"/></symbol>
+    <symbol id="i-film" viewBox="0 0 24 24"><path d="M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V4h-4z"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M17.65 6.35A7.958 7.958 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></symbol>
+    <symbol id="i-signal" viewBox="0 0 24 24"><path d="M2 22h20V2L2 22z"/></symbol>
+    <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M1 9l2 2a12.7 12.7 0 0 1 18 0l2-2A15.6 15.6 0 0 0 1 9zm8 8 3 3 3-3a4.24 4.24 0 0 0-6 0zm-4-4 2 2a8.5 8.5 0 0 1 10 0l2-2A11.4 11.4 0 0 0 5 13z"/></symbol>
+    <symbol id="i-battery" viewBox="0 0 24 24"><path d="M15.67 4H14V2h-4v2H8.33A1.33 1.33 0 0 0 7 5.33v15.34C7 21.4 7.6 22 8.33 22h7.34C16.4 22 17 21.4 17 20.67V5.33A1.33 1.33 0 0 0 15.67 4z"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7a5 5 0 0 0 0 10h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1 0 1.71-1.39 3.1-3.1 3.1h-4V17h4a5 5 0 0 0 0-10z"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></symbol>
+  </defs>
+</svg>
+
+<div class="wrap">
+  <div class="toc">
+    <span class="brand">FREESCENE · DESIGN</span>
+    <nav>
+      <a href="#variants">Варианты</a>
+      <a href="#rules">Как понять</a>
+      <a href="#macos">macOS</a>
+      <a href="#android">Android</a>
+      <a href="#tv">Android TV</a>
+      <a href="#integration">С новой серией</a>
+      <a href="#plan">План</a>
+    </nav>
+    <div class="theme-switch" role="group" aria-label="Тема интерфейса">
+      <button data-theme-set="dark" class="active">Тёмная</button>
+      <button data-theme-set="light">Светлая</button>
+    </div>
+  </div>
+
+  <header class="head">
+    <div class="eyebrow"><span class="dot"></span> UI proposal · дубли источников</div>
+    <h1>Три одинаковые раздачи —<br><em>одна строка</em>, а не три</h1>
+    <p class="lead">
+      Один и тот же торрент приходит с двух трекеров под разными названиями. Один релиз
+      без hash отличается только именем файла. Предлагаю <b>группировать</b> такие источники,
+      а не скрывать: внутри группы остаются все провайдеры, качества и запасные ссылки.
+      Фильтры и сортировку новых применяем до группировки.
+    </p>
+    <div class="chips">
+      <span class="chip-doc">macOS</span>
+      <span class="chip-doc">Android · телефон</span>
+      <span class="chip-doc">Android TV</span>
+      <span class="chip-doc">hash-first</span>
+      <span class="chip-doc warm">не скрываем источники</span>
+    </div>
+  </header>
+
+  <!-- VARIANTS -->
+  <section class="sec" id="variants">
+    <div class="sec-head">
+      <div>
+        <div class="sec-kicker">Выбор подхода</div>
+        <h2>Оставить, скрыть или группировать</h2>
+        <p class="sub">Скрыть точные дубли проще всего, но вместе с дублем исчезает выбор провайдера и запасной источник, если основной умер. Группировка сохраняет всё, но требует отдельного раскрытия.</p>
+      </div>
+    </div>
+    <div class="compare">
+      <div class="variant">
+        <div class="vk"><span>A · ОСТАВИТЬ</span></div>
+        <h3>Как сейчас</h3>
+        <p>Каждый трекер — отдельная строка. Ничего не ломается, но список растёт, а одинаковые релизы занимают место.</p>
+        <div class="mini">
+          <div class="mini-source">S01E06 · LostFilm<span class="prov">Torrent 1</span></div>
+          <div class="mini-source">S01E06 · LostFilm<span class="prov">Torrent 2</span></div>
+          <div class="mini-source">S01E06 · LostFilm<span class="prov">Torrent 3</span></div>
+        </div>
+        <div class="pros"><b>Плюс:</b> всё видно, ничего не теряется.<br><b>Минус:</b> 3 одинаковые строки и 3 кнопки «Смотреть».</div>
+      </div>
+      <div class="variant">
+        <div class="vk"><span>B · СКРЫТЬ</span></div>
+        <h3>Оставить один</h3>
+        <p>Показывать только «лучший» источник, остальные отбрасывать при совпадении.</p>
+        <div class="mini">
+          <div class="mini-source">S01E06 · LostFilm<span class="prov">Torrent 1</span></div>
+          <div class="mini-more"><svg class="ic" style="width:14px;height:14px"><use href="#i-x"/></svg>2 источника скрыты</div>
+        </div>
+        <div class="pros"><b>Плюс:</b> минимальный список.<br><b>Минус:</b> нет выбора провайдера и запасной ссылки.</div>
+      </div>
+      <div class="variant rec">
+        <div class="vk"><span>C · ГРУППИРОВАТЬ</span><span class="rec-chip">РЕКОМЕНДУЮ</span></div>
+        <h3>Одна группа</h3>
+        <p>Показывать одного представителя со счётчиком, остальных — по «Ещё N источников».</p>
+        <div class="mini">
+          <div class="mini-source grouped"><span class="cnt">3</span>S01E06 · LostFilm<span class="prov">3 источника</span></div>
+          <div class="mini-more"><svg class="ic" style="width:14px;height:14px"><use href="#i-chev-down"/></svg>Ещё 2 источника</div>
+        </div>
+        <div class="pros"><b>Плюс:</b> компактно, все варианты доступны.<br><b>Минус:</b> нужен отдельный шаг раскрытия.</div>
+      </div>
+    </div>
+    <div class="callout">
+      <svg class="ic"><use href="#i-layers"/></svg>
+      <div>
+        <b>Группа — это не «удалить». Это свернуть.</b>
+        <p>В раскрытом виде остаются обычные строки с провайдером, качеством, озвучкой и кнопкой «Смотреть». Если представитель не открылся — раскрываем группу и предлагаем следующего.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- RULES -->
+  <section class="sec" id="rules">
+    <div class="sec-head">
+      <div>
+        <div class="sec-kicker">Идентичность</div>
+        <h2>Как понять, что это один и тот же объект</h2>
+        <p class="sub">Сначала сильный ключ, потом фингерпринт. При недостатке данных лучше оставить строки отдельными, чем потерять источник.</p>
+      </div>
+    </div>
+    <div class="rules">
+      <div class="rule">
+        <div class="rk">P1 · ОДИН ТОРРЕНТ</div>
+        <h3>btih из magnet</h3>
+        <p>Если в magnet есть одинаковый info-hash — это один и тот же торрент, даже если названия и провайдеры разные. Самый надёжный кросс-провайдерный ключ.</p>
+        <div class="demo">
+          <div class="brackets">
+            <div class="lane">
+              <div class="mini-source">S01E06 · LostFilm<span class="prov">Torrent 1</span></div>
+              <div class="mini-source">Heart of the Beast<span class="prov">Torrent 2</span></div>
+              <div class="mini-source">Сердце зверя E06<span class="prov">Torrent 3</span></div>
+            </div>
+            <div class="arrow">→</div>
+            <div class="lane right">
+              <div class="group-box">
+                <div class="mini-source grouped" style="min-height:30px"><span class="cnt">3</span>Одна группа</div>
+                <span style="font-size:10.5px;color:var(--doc-muted);text-align:center">btih 9f3c…</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="note-line"><svg class="ic"><use href="#i-check"/></svg><span>В контракте провайдеров поля <code>infoHash</code> нет — hash достаём из <code>magnet:</code> в <code>uri</code>.</span></div>
+      </div>
+      <div class="rule">
+        <div class="rk">P2 · ОДИН РЕЛИЗ</div>
+        <h3>Фингерпринт</h3>
+        <p>Hash нет — сравниваем нормализованное название, класс качества, озвучку, размер (±1%) и покрытие серий. Нужно минимум два совпадения.</p>
+        <div class="demo">
+          <div class="formula">
+            <span class="fchip">название</span><span class="fplus">+</span>
+            <span class="fchip">1080p</span><span class="fplus">+</span>
+            <span class="fchip">LostFilm</span><span class="fplus">+</span>
+            <span class="fchip">1.6 ГБ</span><span class="fplus">+</span>
+            <span class="fchip">S01E06</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;margin-top:10px">
+            <span class="fchip" style="border-color:var(--update-line);color:var(--update-fg);background:var(--update-wash)">≥ 2 совпадения → группа</span>
+            <span style="color:var(--doc-muted);font-size:10.5px">без hash</span>
+          </div>
+        </div>
+        <div class="note-line"><svg class="ic"><use href="#i-x"/></svg><span>Пустой title, direct/embed без размера и качества — не группируем.</span></div>
+      </div>
+      <div class="rule">
+        <div class="rk">НЕ ДУБЛИ</div>
+        <h3>Другое качество и озвучка</h3>
+        <p>Разные варианты одного релиза — это выбор пользователя, а не дубли. Оставляем отдельными строками.</p>
+        <div class="demo">
+          <div class="mini-source" style="margin-bottom:6px">S01E06 1080p · LostFilm<span class="prov">дубляж</span></div>
+          <div class="mini-source" style="margin-bottom:6px">S01E06 2160p HDR · LostFilm<span class="prov">4K</span></div>
+          <div class="mini-source">S01E01–E06 · сезонный пак<span class="prov">пак</span></div>
+        </div>
+        <div class="note-line"><svg class="ic"><use href="#i-link"/></svg><span>Их можно показать вариантами внутри группы, но не склеивать в один источник.</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- MACOS -->
+  <section class="sec" id="macos">
+    <div class="sec-head">
+      <div>
+        <div class="sec-kicker">01 / Desktop</div>
+        <h2>macOS</h2>
+        <p class="sub">Группа — одна строка с представителем и счётчиком. «Ещё 2 источника» раскрывает вложенные строки; у каждого источника остаётся своё «Смотреть». Обновление из трекера живёт на группе, а не на каждом дубле.</p>
+      </div>
+      <aside class="devtag"><span>окно 1240 × 830</span><span>hover</span><span>inline-раскрытие</span></aside>
+    </div>
+
+    <div class="mac-shot app">
+      <div class="mac-bar">
+        <div class="lights"><i class="r"></i><i class="y"></i><i class="g"></i></div>
+        <div class="mac-title">FreeScene</div>
+      </div>
+      <div class="mac-body">
+        <aside class="rail">
+          <div class="ri on"><svg class="ic"><use href="#i-home"/></svg></div>
+          <div class="spacer"></div>
+          <div class="ri"><svg class="ic"><use href="#i-download"/></svg></div>
+          <div class="ri"><svg class="ic"><use href="#i-history"/></svg></div>
+          <div class="ri"><svg class="ic"><use href="#i-settings"/></svg></div>
+          <div class="ri"><svg class="ic"><use href="#i-collapse"/></svg></div>
+          <div class="logo">F</div>
+        </aside>
+        <main class="main">
+          <div class="topbar">
+            <div class="filter-round"><svg class="ic"><use href="#i-filter"/></svg></div>
+            <div class="search-pill">
+              <svg class="ic"><use href="#i-search"/></svg><span>Поиск</span>
+              <span class="grow"></span>
+              <svg class="ic"><use href="#i-mic"/></svg>
+              <svg class="ic"><use href="#i-filter"/></svg>
+              <svg class="ic"><use href="#i-refresh"/></svg>
+            </div>
+          </div>
+          <div class="page">
+            <div class="crumbs">
+              <div class="back"><svg class="ic" style="width:18px;height:18px"><use href="#i-back"/></svg>К каталогу</div>
+              <div class="kindswitch">
+                <div class="kind"><svg class="ic" style="width:17px;height:17px"><use href="#i-film"/></svg>Фильмы</div>
+                <div class="kind on"><svg class="ic" style="width:17px;height:17px"><use href="#i-tv"/></svg>Сериалы</div>
+                <div class="kind">Игры</div>
+              </div>
+              <div class="top-actions">
+                <div class="round"><svg class="ic" style="width:17px;height:17px"><use href="#i-filter"/></svg></div>
+                <div class="round"><svg class="ic" style="width:17px;height:17px"><use href="#i-heart"/></svg></div>
+              </div>
+            </div>
+            <div class="title-strip">
+              <img src="data:image/webp;base64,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" alt="">
+              <div class="tinfo">
+                <div class="kicker">СЕРИАЛ</div>
+                <div class="tt">Сердце зверя</div>
+                <div class="meta">2026 · ★ 7.2 · триллер, драма</div>
+              </div>
+              <div class="title-actions">
+                <div class="btn"><svg class="ic"><use href="#i-heart"/></svg>В избранном</div>
+                <div class="btn"><svg class="ic"><use href="#i-playlist"/></svg>В очереди</div>
+              </div>
+            </div>
+            <div class="srcbar">
+              <div class="field"><svg class="ic"><use href="#i-search"/></svg>Поиск по найденному</div>
+              <div class="pchip">Torrent 1</div>
+              <div class="pchip">Torrent 2</div>
+              <div class="pchip">RuTube</div>
+              <div class="found">2 группы · 6 строк</div>
+              <div class="picker"><svg class="ic"><use href="#i-tv"/></svg>Сезон 1</div>
+              <div class="picker"><svg class="ic"><use href="#i-playlist"/></svg>Серия 6</div>
+            </div>
+            <div class="src-list">
+              <!-- group A expanded -->
+              <div class="src-row new">
+                <span class="pin" style="left:-11px;top:-11px">1</span>
+                <span class="group-icon"><svg class="ic"><use href="#i-layers"/></svg><em>3</em></span>
+                <div class="src-main">
+                  <b>Сердце зверя (2026) S01E06 1080p | LostFilm</b>
+                  <span>1080p · 1.6 ГБ · 3 источника · один торрент (btih 9f3c…)</span>
+                </div>
+                <div class="provs"><span class="prov">Torrent 1</span><span class="prov">Torrent 2</span><span class="prov">Torrent 3</span></div>
+                <div class="ep">S01E06</div>
+                <span class="src-update"><svg class="ic"><use href="#i-plus"/></svg>S01E06</span>
+                <button class="src-more">Свернуть <svg class="ic"><use href="#i-chev-up"/></svg></button>
+                <span class="eye"><svg class="ic"><use href="#i-eye"/></svg></span>
+              </div>
+              <div class="src-subs">
+                <div class="src-sub">
+                  <span class="dot"></span>
+                  <div class="sub-main"><b>Сердце зверя (2026) S01E06 1080p | LostFilm</b><span>Torrent 1 · 1.6 ГБ · 24 сида · Dolby Digital Plus 5.1</span></div>
+                  <span class="src-tag">1080p</span>
+                  <span class="sub-watch"><svg class="ic"><use href="#i-play"/></svg>Смотреть</span>
+                </div>
+                <div class="src-sub">
+                  <span class="dot" style="background:var(--b-size)"></span>
+                  <div class="sub-main"><b>Heart of the Beast S01E06 WEB-DL | HDRezka</b><span>Torrent 2 · 1.6 ГБ · 12 сидов · тот же btih</span></div>
+                  <span class="src-tag">1080p</span>
+                  <span class="sub-watch"><svg class="ic"><use href="#i-play"/></svg>Смотреть</span>
+                </div>
+                <div class="src-sub">
+                  <span class="dot" style="background:var(--b-seeds)"></span>
+                  <div class="sub-main"><b>Сердце зверя E06 1080p | Зеркало</b><span>Torrent 3 · 1.6 ГБ · 6 сидов · тот же btih</span></div>
+                  <span class="src-tag">1080p</span>
+                  <span class="sub-watch"><svg class="ic"><use href="#i-play"/></svg>Смотреть</span>
+                </div>
+              </div>
+              <!-- group B collapsed -->
+              <div class="src-row new">
+                <span class="pin" style="right:-11px;top:-11px">2</span>
+                <span class="group-icon"><svg class="ic"><use href="#i-layers"/></svg><em>2</em></span>
+                <div class="src-main">
+                  <b>Сердце зверя S01E06 1080p | Кубик в Кубе</b>
+                  <span>1080p · 1.7 ГБ · 2 источника · один релиз (название · качество · озвучка · размер)</span>
+                </div>
+                <div class="provs"><span class="prov">Torrent 1</span><span class="prov">Torrent 2</span></div>
+                <div class="ep">S01E06</div>
+                <span class="src-update"><svg class="ic"><use href="#i-plus"/></svg>S01E06</span>
+                <button class="src-more">Ещё 1 <svg class="ic"><use href="#i-chev-down"/></svg></button>
+                <span class="eye"><svg class="ic"><use href="#i-eye"/></svg></span>
+              </div>
+              <!-- not a duplicate -->
+              <div class="src-row">
+                <span class="pin" style="left:-11px;top:-11px">3</span>
+                <span class="group-icon" style="background:var(--app-high);color:var(--app-muted)"><svg class="ic"><use href="#i-film"/></svg></span>
+                <div class="src-main">
+                  <b>Сердце зверя S01E06 2160p HDR | LostFilm</b>
+                  <span>2160p · 7.8 ГБ · HDR · другое качество — отдельный выбор</span>
+                </div>
+                <div class="provs"><span class="prov">Torrent 1</span></div>
+                <div class="ep">S01E06</div>
+                <span class="src-tag">не дубль</span>
+                <span class="eye"><svg class="ic"><use href="#i-eye"/></svg></span>
+              </div>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+
+    <div class="notes">
+      <div class="note"><span class="n">1</span><div><b>Одна строка вместо трёх</b><p>Представитель + «3 источника» + провайдеры. Новинка и кнопка обновления — на группе, не на каждом дубле.</p></div></div>
+      <div class="note"><span class="n">2</span><div><b>«Ещё 1 / Свернуть»</b><p>InkWell/кнопка раскрытия. Внутри — обычные строки со своим «Смотреть»; фильтры и сортировка применялись до группировки.</p></div></div>
+      <div class="note"><span class="n">3</span><div><b>4K — не дубль</b><p>Другое качество остаётся отдельной строкой. Группировка не превращается в скрытие альтернатив.</p></div></div>
+      <div class="note"><span class="n">4</span><div><b>Причина группы</b><p>В подписи видно, почему источники вместе: «один торрент (btih)» или «один релиз (название · качество · озвучка · размер)».</p></div></div>
+    </div>
+  </section>
+
+  <!-- ANDROID -->
+  <section class="sec" id="android">
+    <div class="sec-head">
+      <div>
+        <div class="sec-kicker">02 / Mobile</div>
+        <h2>Android · телефон</h2>
+        <p class="sub">Та же группа, но раскрытие — отдельная широкая строка под карточкой, чтобы не спорить с «Смотреть» и «Скачать». Обновление остаётся на группе; тап по вложенному источнику запускает именно его.</p>
+      </div>
+      <aside class="devtag"><span>390 × 844</span><span>touch</span><span>tap-to-expand</span></aside>
+    </div>
+
+    <div class="phones">
+      <div class="phone">
+        <div class="phone-frame">
+          <div class="p-camera"></div>
+          <div class="phone-screen app">
+            <div class="statusbar"><span>21:04</span><span class="sicons"><svg class="ic"><use href="#i-signal"/></svg><svg class="ic"><use href="#i-wifi"/></svg><svg class="ic"><use href="#i-battery"/></svg></span></div>
+            <div class="p-toolbar">
+              <span class="p-round"><svg class="ic" style="width:19px;height:19px"><use href="#i-back"/></svg></span>
+              <span class="p-search"><svg class="ic" style="width:18px;height:18px"><use href="#i-search"/></svg>Поиск по найденному</span>
+              <span class="p-round"><svg class="ic" style="width:19px;height:19px"><use href="#i-heart"/></svg></span>
+              <span class="p-round"><svg class="ic" style="width:19px;height:19px"><use href="#i-playlist"/></svg></span>
+            </div>
+            <div class="p-scroll">
+              <div class="p-title">Сердце зверя</div>
+              <div class="p-meta">2026 · ★ 7.2 · триллер, драма</div>
+              <div class="p-chips"><span class="p-chip">Torrent 1</span><span class="p-chip">Torrent 2</span><span class="p-chip">RuTube</span></div>
+              <div class="p-pickers">
+                <span class="p-picker"><svg class="ic"><use href="#i-tv"/></svg>Сезон 1</span>
+                <span class="p-picker"><svg class="ic"><use href="#i-playlist"/></svg>Серия 6</span>
+              </div>
+              <div class="p-group">
+                <div class="p-group-head">
+                  <div class="p-group-title">Сердце зверя (2026) S01E06 1080p | LostFilm</div>
+                  <div class="p-group-sub"><span class="p-count">3 источника</span>1080p · 1.6 ГБ · один торрент</div>
+                  <div class="p-provs"><span class="prov">Torrent 1</span><span class="prov">Torrent 2</span><span class="prov">Torrent 3</span></div>
+                  <div class="p-update-row">
+                    <span class="p-update"><svg class="ic"><use href="#i-plus"/></svg>S01E06</span>
+                    <span class="p-hint">новая серия · смотреть</span>
+                  </div>
+                  <div class="p-disclosure"><svg class="ic" style="width:14px;height:14px"><use href="#i-chev-down"/></svg>Ещё 2 источника</div>
+                </div>
+                <div class="p-actions">
+                  <span class="p-btn primary"><svg class="ic"><use href="#i-play"/></svg>Смотреть</span>
+                  <span class="p-btn"><svg class="ic"><use href="#i-download"/></svg>Скачать</span>
+                  <span class="p-spacer"></span>
+                  <span class="p-eye"><svg class="ic"><use href="#i-eye"/></svg></span>
+                </div>
+              </div>
+              <div class="p-card">
+                <div class="p-card-title">Сердце зверя S01E06 2160p HDR | LostFilm</div>
+                <div class="p-card-sub">2160p · 7.8 ГБ · другое качество — не дубль</div>
+                <div class="p-card-actions">
+                  <span class="p-btn primary"><svg class="ic"><use href="#i-play"/></svg>Смотреть</span>
+                  <span class="p-btn"><svg class="ic"><use href="#i-download"/></svg>Скачать</span>
+                  <span class="p-spacer"></span>
+                  <span class="p-eye"><svg class="ic"><use href="#i-eye"/></svg></span>
+                </div>
+              </div>
+            </div>
+            <div class="p-nav">
+              <div class="item"><svg class="ic"><use href="#i-home"/></svg>Домой</div>
+              <div class="item"><svg class="ic"><use href="#i-download"/></svg>Загрузки</div>
+              <div class="item"><svg class="ic"><use href="#i-settings"/></svg>Настройки</div>
+              <div class="item on"><svg class="ic"><use href="#i-playlist"/></svg>Списки</div>
+            </div>
+          </div>
+        </div>
+        <div class="p-label"><b>1 · Свернуто</b><span>одна карточка, одна кнопка обновления</span></div>
+      </div>
+
+      <div class="phone">
+        <div class="phone-frame">
+          <div class="p-camera"></div>
+          <div class="phone-screen app">
+            <div class="statusbar"><span>21:04</span><span class="sicons"><svg class="ic"><use href="#i-signal"/></svg><svg class="ic"><use href="#i-wifi"/></svg><svg class="ic"><use href="#i-battery"/></svg></span></div>
+            <div class="p-toolbar">
+              <span class="p-round"><svg class="ic" style="width:19px;height:19px"><use href="#i-back"/></svg></span>
+              <span class="p-search"><svg class="ic" style="width:18px;height:18px"><use href="#i-search"/></svg>Поиск по найденному</span>
+              <span class="p-round"><svg class="ic" style="width:19px;height:19px"><use href="#i-heart"/></svg></span>
+              <span class="p-round"><svg class="ic" style="width:19px;height:19px"><use href="#i-playlist"/></svg></span>
+            </div>
+            <div class="p-scroll">
+              <div class="p-title" style="font-size:21px">Сердце зверя</div>
+              <div class="p-meta">2026 · ★ 7.2 · триллер, драма</div>
+              <div class="p-group" style="margin-top:10px">
+                <div class="p-group-head">
+                  <div class="p-group-title">Сердце зверя (2026) S01E06 1080p | LostFilm</div>
+                  <div class="p-group-sub"><span class="p-count">3 источника</span>один торрент · btih 9f3c…</div>
+                  <div class="p-provs"><span class="prov">Torrent 1</span><span class="prov">Torrent 2</span><span class="prov">Torrent 3</span></div>
+                  <div class="p-update-row">
+                    <span class="p-update"><svg class="ic"><use href="#i-plus"/></svg>S01E06</span>
+                    <span class="p-hint">новая серия</span>
+                  </div>
+                </div>
+                <div class="p-sub">
+                  <div class="rowtop"><span class="prov">Torrent 1</span><b>Сердце зверя S01E06 | LostFilm</b></div>
+                  <div class="rowbot">1.6 ГБ · 1080p · 24 сида<span class="p-btn"><svg class="ic"><use href="#i-play"/></svg>Смотреть</span></div>
+                </div>
+                <div class="p-sub">
+                  <div class="rowtop"><span class="prov" style="color:var(--b-size);border-color:color-mix(in srgb,var(--b-size) 30%,transparent)">Torrent 2</span><b>Heart of the Beast S01E06</b></div>
+                  <div class="rowbot">1.6 ГБ · 1080p · 12 сидов<span class="p-btn"><svg class="ic"><use href="#i-play"/></svg>Смотреть</span></div>
+                </div>
+                <div class="p-sub">
+                  <div class="rowtop"><span class="prov" style="color:var(--b-seeds);border-color:color-mix(in srgb,var(--b-seeds) 30%,transparent)">Torrent 3</span><b>Сердце зверя E06 | Зеркало</b></div>
+                  <div class="rowbot">1.6 ГБ · 1080p · 6 сидов<span class="p-btn"><svg class="ic"><use href="#i-play"/></svg>Смотреть</span></div>
+                </div>
+                <div class="p-disclosure" style="border-style:solid"><svg class="ic" style="width:14px;height:14px"><use href="#i-chev-up"/></svg>Свернуть</div>
+                <div class="p-actions">
+                  <span class="p-btn primary"><svg class="ic"><use href="#i-play"/></svg>Смотреть</span>
+                  <span class="p-btn"><svg class="ic"><use href="#i-download"/></svg>Скачать</span>
+                  <span class="p-spacer"></span>
+                  <span class="p-eye"><svg class="ic"><use href="#i-eye"/></svg></span>
+                </div>
+              </div>
+            </div>
+            <div class="p-nav">
+              <div class="item"><svg class="ic"><use href="#i-home"/></svg>Домой</div>
+              <div class="item"><svg class="ic"><use href="#i-download"/></svg>Загрузки</div>
+              <div class="item"><svg class="ic"><use href="#i-settings"/></svg>Настройки</div>
+              <div class="item on"><svg class="ic"><use href="#i-playlist"/></svg>Списки</div>
+            </div>
+          </div>
+        </div>
+        <div class="p-label"><b>2 · Раскрыто</b><span>у каждого источника свой запуск</span></div>
+      </div>
+    </div>
+
+    <div class="notes three">
+      <div class="note"><span class="n">1</span><div><b>Раскрытие — отдельная строка</b><p>Не спорит с «Смотреть/Скачать» и остаётся крупной touch-целью. Свернутая группа показывает счётчик и провайдеров.</p></div></div>
+      <div class="note"><span class="n">2</span><div><b>Кнопка обновления — одна</b><p>На группе, а не на каждом дубле: нажатие открывает представителя и снимает покрытые события. Вложенные строки тоже умеют запускать и снимать отметку.</p></div></div>
+      <div class="note"><span class="n">3</span><div><b>Ошибка — раскрыть</b><p>Если представитель не открылся, группа раскрывается, строка помечается failed, предлагается следующий источник. Ничего не удалено.</p></div></div>
+    </div>
+  </section>
+
+  <!-- TV -->
+  <section class="sec" id="tv">
+    <div class="sec-head">
+      <div>
+        <div class="sec-kicker">03 / 10-foot UI</div>
+        <h2>Android TV</h2>
+        <p class="sub">ОК на строке уже означает «Смотреть», поэтому раскрытие — отдельная фокус-остановка после неё. Стрелка вправо ведёт от строки к «Ещё 2», а не сразу к «Просмотрено».</p>
+      </div>
+      <aside class="devtag"><span>1280 × 720</span><span>D-pad</span><span>disclosure как фокус-стоп</span></aside>
+    </div>
+
+    <div class="tv-shot">
+      <div class="tv-body">
+        <aside class="tv-rail">
+          <div class="titem"><svg class="ic"><use href="#i-home"/></svg></div>
+          <div class="spacer"></div>
+          <div class="titem"><svg class="ic"><use href="#i-download"/></svg></div>
+          <div class="titem"><svg class="ic"><use href="#i-history"/></svg></div>
+          <div class="titem"><svg class="ic"><use href="#i-settings"/></svg></div>
+          <div class="titem"><svg class="ic"><use href="#i-collapse"/></svg></div>
+        </aside>
+        <div class="tv-content">
+          <div class="tv-toolbar">
+            <div class="tv-back"><svg class="ic" style="width:20px;height:20px"><use href="#i-back"/></svg>Назад</div>
+            <div class="tv-search"><svg class="ic" style="width:20px;height:20px"><use href="#i-search"/></svg>Поиск по найденному</div>
+            <div class="tv-round"><svg class="ic" style="width:22px;height:22px"><use href="#i-heart"/></svg></div>
+            <div class="tv-round"><svg class="ic" style="width:22px;height:22px"><use href="#i-playlist"/></svg></div>
+          </div>
+          <div class="tv-page">
+            <div class="tv-hero">
+              <img src="data:image/webp;base64,UklGRkwtAABXRUJQVlA4IEAtAADwLAGdASpoAcwBPok6mEglJiUhrnKbeMARCWdtyEnJJajfil/KssYRQs4FzSVn2cYwzk5e+9c5jbdYENlB5J/pF6tC7gBbCT2D885Z6UZ0S1u+YqMl7sNt9EPW+ux/bGYHiuHQ4OGQipydWvijvmV6d8KqPbX7iOcgqQLLVcMIpPmwosum3Hq/6wDEVbUsm1MYOn1kopE9r03qmYvoRXDzf+e6xZb4oUAqQoW2/3S1Gjdr32qxWcs4Xt9/JZL+5wdBL3K/F02mifkL2dtISIx/mI4TFOvm2YQzg9cn0PiTmm4avzO9JQCSOCLCk9qfjrWWeQj+zo0vm7D4FkAWybu4WCz00DmbCPnwnzkMrIH4jZ7zomQd7Mo6RzLFD6XO2s96m6RUKkZhkr2px63EtciSq7vYTG6QYeh3nG5F4QXXXRnbLWS0ix3khGkLmcWlvZ1FGUg7lLZUZUwza5TsN9+e5qi9BnyY9J10yF2bPGpdx9mlpB/ka68nbDiKxOwLmyz0DY7I00uLveD/a1WYcpaPVszmWeqcBW4IvV8QUX+9DBi59FXgQRvC+cLnBDhi4X74XNCUgTRONOHrFQxtHFsgXMYqhpyOpeY27LvYlKGqwRrseeOlKQQVDQvT82ExXzY+mh219STDLNS+MhBIO1Qv316IJD/o+BZAqo0UO8wzfugdDWWRJYpTNpQE/1DPcq9+uuGOQepnSlluioXPl4aYnW4aWdLbKuNIM3iD9WG6UMqCEEGQooi8rmRUQHETm0ognCP8JGY498ReihDEp8JSCAAzPBcfT7aVRHaCeLTbtFEUU6PV8XYoj3B0/6bEaQeWPD8HIS3GFej4UWRynrYKFVz7QuDFEicS+nKTUENNEmx9D39vQWzBsyWcLs9PiS30cd9Vd0aPtI8bclZvslK3f8cAyrawZ+YYNtobF9XnS+EqDPyxyeUTybfYmKVBOorUwX4pna1WnSDzHwtQqSrYXarc+9aLavU3+x0KglHVIZ5qBKFqecUxUg0isRNFT1Q8xchqr44hkRsTT6hCzc9Nf5Q2AgbDNnIXvY9SQhwAnhcNTrf75V/YmxIaCIdsZJJp+4Kp52YDvjubcI8q8HKfa8S4P45MXXI5m/UDX8gDpOs+59xwGKNVcUpv+r3MqJ5lk1LnbRYNH+yYqWMqgExYL1OaCBc7p1G34hjwbOEBK1/o+Chte7c3jXFZsYhchTRPgq63hVii8pqAK+T3ewNdBp2IavDgW7NJqqlnQZCMvsMvdnrMbuL7kZxqosPfJCX0mwivmqvqPFChNDUvvZTSKTvACSBcw9hbhK2h3/JV5KTcacNam9dXH1pdfIupC+/pXVYrmVIheUK9NW+mM6iWxD86ejKTKnE59kM/NoMHvZ+n4vR9Ff1WM/VyzfV89xlI4swsteVW/xtak8F2dqwCMBb0Vr5B3fCh70jUMC+RPyndCpgzeXW6wNGb/Ycv65pNrntNmWYSYDDgxIdoWbKZlAaHXwBiJ0wW9yskhyI+bw1ulNOe6loh2ZQh1x37wvjLlsDbK1g5VPl1GAvbCVVVS4KDWMIlwtvWNeRYXUnd7J0yfHoSJxddw1p3TYwP5QCIiFI3JFFNCb9l1CUEMII5pb5V/LKWmGruAHaq6AIo3xWhSjwlpRvBWaHiWHGC56rWyUmQi+ioJAnjak7F8GzOBQWDdnVKCBrb/qZgx1EtwEz2eZalwvSwiSbH5PWddsBRI8yEyuPhunzt9fx9micDk8i7hHPloITfnWiL+2NDZyb676OnZmAfP5JRpah+CLiDZ+p+OY8JBMvtDLBn5IrTOl2GEeINcchQ/rIAj8hH+t7SKszFzWOJCQOFaerWbFWNN2RKZkbbqXUihCeAw98DcNbeBpIx5dYg78zLqPopqyIfw6/gaRe+ImUbTcxDpVV0N4TZFlZfhBO9CvXhpTE24kIM1iaOyVi3rffVNXcL3J1nGmPXvsazFzVpE5wIIfxBCw6uYWPD8ct2V+rIxalnWnGp92CwmLYz2DoFUXFQ0zerw7plf9X7fapelhEmFbq/BIYNzwKIAJQugVGJ/y3Pp1Pn5zbKS/wHgJ4jHgFtXsr6oZ2zMfyGlHExxwuUl7sWja15hfB/Yf6IqWwwZuQDGFhd+89pR5WN3TvDyqEleIGhvTM2AdWwyw/k5Fk9bBYrJpJAufq1pAlNACUJ+cpUQShPsMSTRfVl235llaun4MoxLkni48WIW0Ykrr8SxpfyBi+kK/XdMQZ6bT+hmmHm+gdliVy1GLJL0DVpe87XLFXBsmJmNXg7geBT15nD1u9KvjHLc1nzJui8CVwjr7VNSbJMlTQQkzoU676QP8yeAkFtafizpxZIVQUCfCWuqMn4tqV1Y4eZU7cnBsQrnWVfItNVLY49rBQ0V1IOrDZojzbbDEIggOxt7QgLoIrkOABEa2ZIArmwMOGbUu6XkEUhR1L0/Gz1OfJFNp7MHFTJUwm6+J5GcNk+8jvTJWc9dwLaWuOxOQsuVpjRICVd75LFAmI/1wHhtidgV8jfkw985oCdHsGq667kEYk410/9ktlmcbN6ud7Gw9V9LsOxXeb8Ma9GC3ORJMlGr42a3zKQ8fkysvvHF6cI2rTLEz76426PZc2wLwTOoOEKr1lGGAtRREoOqZljploGGuVrGJKqMzaGMYql7STQppRtcEjzqyAHYRCuEfoWFKRKCrxGRK0Iqr7HxJnH5XKzeR5diWes16dgJp5Rllq7FnbB+GEEFaBcNmR8SJCFue6jiERI1u2M8+M6gSYEbUwEXvVr/FyPS0/PMIMG9A3/GzNLpuFo73YAPJFmY5FSuYvAfouvLX5eev5aO/SGR+xhiiol+Xxv90dqjxAtB54o//gaHH8bXJ3f6f/ZW4fZFoqDs0VjghjLcEN8Gd3ldNLIopHfJCHGR82+gnkPvaksH4icpGijNovRU1ZRFK4Eo3rZI/UxaZiE4cLFH9mD6WGYH2DtqjNtvgu35BGWPZKy9Gahq8qxvknhzKd/NoPAQX77lKWSq3whasIJF2ZntSe0Nq/ZoUmWtfmH9wUIGpOaDsOPUC2RmFP+nvgMKownbso/RV1i1zcXOKB/SYntNg/pYgJL5a6k5kwSo1xso02Dxmu+MgCf60xbqTmRum4raSgTgsOMPqBMAo2QM0qosI6mF7Lwnh6If9DL4jWiInDHTRuu4XK5+5AKBVwQdDlGX6VtCO011Jx0AP77xNSKMYa7ipVOKeh8mdmB+muV1ADB1S+tfXw7ozk4bI33WhrIidHNOhLXZM5pRg0ib4TsQgCRgW/Z0LOO47XYqz5ehO0B9gdstpaGqqV6SLEYal+7r+Pe3ZHXQN9oIlMpZM/iGnPNxSAUwdD13ZGzg60YMRnwJOOSF+4qEMQexS6h2HqWJCnb6KcnyM2pkGhrF4RWzkk/oq8A2j0pGmvfhZnUfXN2awO85h9uSkq1PbttOIOl8pW/5ZABlh3L9dPZD/pmGLTr7p2ndadnM6bbxmWepISTsm+gwtT5fwPaCXl844ir49tsgFkBgNE8SCfvJJbGC6DiBVfcQgsPVRPZYL53kt2RebWLoZR6x/jMnq/ZNXjpgfaCKDulb1fDTIPHsOPJjM2WU+bQKJGC2Uxe9vGMN5x7RJkmhUwkkCcTqtjMC53GLqXtb5QK0vCPywxEe4GFYZGNMnFQhk6DxOQCtWtJUcEGK654QhSmbDUBo/pBBgQvVcNVT/6/JvJdaQcsI0yGoZrAyCZUHKtSQK/pcYL6nEni/QYBAzuFU2S5dS65MKbYU0oWPcLg5YeMHuIb/Dx9J1ZzAcgHvPCp6o3u/arug7NiD0MMotN8rSCOdiZeqs7/xECMbecZdxNcjWpfJ0BsariV8KoRzIJja958JcUnqCaodrvUxvIXtEdbVY+s2KaGgEk4/v1vFYDtyYJOL7ZMDpoAHxXGk9hJTWtUxtHidjlPAhXnavg2LHlOHwWmmv58LXDAQAw8PPeKAidkFseScng4YompcdpYF2i3/CdKjWUzHiRwKPLLn4nUrAiZzFtPl3fkrbmujN8Fj40ejLbPFbziISMC5YIIE0xbAExhnZ6cZi1XgrsY+zw9vGLRIIpTvxcsKLSUMTcbcoDQ5W4MtAaQxMD8tUzbm2B1IDIuexKGiylrW7SCcqvGVrC2/nPbFiu6F87LP1T6gaNY+Mz5dvfSI1rdtdVEKelQ75EAs7xAquxfpvoo1lZlDmHw/NHunV/ZQ5GgDynPYWzCpzeaW2qzFhEqmYiJ9foH6dG51jLRyrRluIG+c+V/SfFu9SFlNNin8psyD5OAdKRnS57bROrQQ9ken97zUqaDvCRcX3ql/02W4Hur2/OeqS+ma4oKyos6q7op8nhajKlQDXBlP/nmTf8zGx+0s+Qt6uRVWYpHhWvuSfDrt6bqdbWAe0ZeS4eC8z5OexIJFIoT5MZmPZcZDsD5i4h7Za/VA1ekWDrrkuAzB3HWixEMEUMmh1vLNp0m+NUkNQ09QhQI4ozlCPHaZGiVPRtYMFjRpqiWNOVNqEzb6QW3GxpuJwyxa7ATCzJOR4093CWcCaf1Apf98ZDFCcnsq+G8ft4FNYGlzI10O4lJ/Szudr5n9tAt2EsVe/XHAbq308NSmtaTZGO6VZbU2qNVLeJfR8ENfsJwAavpoVWTASuJB6Cg23nmJRELhB3eG5SfwVG6fGGE2ZExvhkx6bN8ry6Gg5GG8sZ86Jc6WWR+qEEQpMxatxfzgjBRrwGK6Bn9nM+MgFnk7jIPiG9vGmI+J8SJqi3HJ9MHWEvvOJE6vlp4xLZlo2u5HRA1/vneCS3Re9KLTF1jCAah04c0781QWLwSpUU2EmZaS8r5u/iVwCkXlRCM83TvFY6NOsIccyHokEQ3kPfAJmSPw30rjV4MA3mHFyyVF4IsJ/isuCIG8eKgoYXpeoqnpdqcye2qvZi/Oa5ZnIsxmBoxLraLRkteKmNCACp/geflZ/Nn7AVhUgHRGX68lVFw0y3r8qxvuSw6JdL+z7GL+5+Q7TDSuI4a1tTFJQ1RzCLkVAl/GYRj30PMzaH5n7/MkOf48na7GA0A5D88xHlhnv0pPmrv/RsUMqaO8lN+aJeIdoUdpvw5/S7jUYEJU40/VTXaDphxVyzlz1OAho7yTkSfDozIHI9EPq2lEjrhag0NlUTxqDsShS6h2Tf3P0IhTanmZCkrezyIPXT0jQTTnERAWK1uxt8dCM2Q7EadfhLwMdF9wdZHCN3uikm4caR/n4CBcdAYSbZ7bmsdScNNiouiYZcjY4DxXFXlxlvNfnv/pH6O0YQFeYE/fdtaMQFEncYeXDv3BahJyLJJ4gB0iIZy73siS2eG2Wc2PHyXgQBeLhw4crdFYaoouY5pQ9nOcYeaK4RJdVhvshXguw3UBDd679brl+KXd2rT5qDwVzBh1uPBNEz/bIL9WDPzMHKmYWzE4wi7qEkeq2FUTfJ6FU5/recItlXZxAkenZJbluXc+R4po0ErNaUyOt6x5XqI9wxeD8MuVKVMRlIZ9uZgVZHiOD/rQl1hFi6Nw1iX8pf76EhzUUkn7qt85+SYyPzV0pphGge8KwWniV1GJ8OfhCQ34lEif5cxnUwSs0ENe60haPqNruo8wtITwcHayARLGupggnCmu+x+t0S0SmwhweWFFllKRBqBrdEvahz1v9wEb31vXmrdV4mUG5QmwlhF4K4dUA28GTIV1re1LoBkdZ39bI1fT4iFRxrQbeesL8vuyGH/dTlJiWC5P4Os4iAXIyC94kHTG9LoDQwhOArFAEJNbAA70lquYgytjPCPUNurB9h+gSPJj0qaSV1CF/4gTKWTs8i6zAGZ1GtcdGy0/O0mwBrx/E2wsFgs4NIsky7QqYr4nWdDa9NMMUqrTA9Bcp6o2gjKsssF2e5x4IkgpPG5a9gjS72a/d8qDyayPoMmEm+cRB5Df+H3EVlKiUPHR3CgdcAg9HGBvUQf5PXTWKrvO4BC+5gO37ZYpY7hV6CiIe6tVDcaCziOEUoFpnYCOrFnhheuixUsXlllNlvXNluvkbKKV1wyvxtHS43KOxuA6d7vgddWsMEPLJCcepRXV+DFZF/Ujq6e4oV66nHVMToVuOqtWOiWGYvGm6as2binCRXlvVLAp1xu2yUk4lF9IgT5TBIHyrJP/5di18JrWqLuRO/gcP5s4QdqPMF/Fd8eeUJ+TtdCkBN48anSB/ph0P+Q2WjbRr2PsPz+TIhfHe7ZD/8el9tRUCSKDwAdH6yc3YWcU3hQT0J2c58Q5KTHUiQfsVEyRI4aiCzRXSPIY7OOKmUsIaaNKHeSW9EFHhMqPvKUDv28cbGXiNVpErUcBfg6BU+FZcZj0tjMq42iAwqcc3TJIECYOMNgALYwhnsnr9H9xYYC859PU+eYUj/9CA+S1+Dbt9Nc7nScyNEkuFXxihSqK8Z6kYVLJrXukWY/jaNGq6F2PIUhFlfdxAjEk+v0fCSLG/+c1WJnILXe8dhacrSTrDut3JcVsujgpFJ96hMjzf0ojgoBK8ZW5/rkATfuYfiWVVq2N4SA3y6gWbJNmPq2pdyT/EBZVy+MZYkfHnMjaUbIHEUnevbrDA/7A27rz/91WNKXWBfSgCTauTCUvbnVLvKqt6bBKCwGejVRsc5G8qUvyU1jJqwrZ36JMIJmt5eIys+zzc2kSp5DAQFoWdWdK6KK0JC9wmMG/QRBBymgxa+LhXzHJFoa4f1PloTVC50zj0Rcs3kowSqAXFruM6uXXGrowcEAJ8L3wMzZVfoggrxjoVCXsXKcGQlQ+ortaUc30oCfNV/KpKqA8y1nEf/RbhSysU96KvawHGqTlylre1d83qyIyY+2GJbaukVkr4roVOKvj9ZqEy4QPAok7hhqWSydBHfJ6S0RtooPV7EnF2nKK1sP+hgDRtn2cjrObzPPGG9K6yaRBZ9G5h3aQq86itYW+lOaBXMmvlhHJjGGSqydnJnTwMaLWJxognFGqojwFNphAexkRYYT7LJc20VhBfHaz72nkaMuPumM2ZTODNKwaCpPRg5HurssOl+k69FJXR2Hs9sgaEcBreSB9NS8iKwd1n5AoxTVTdRue18KdmOgDGXqAXIrXSEGzTl5bEolhMyoA4rq2s3RG5+rAU1bkOi4B9ZOKSR+IfGf8dPEU+XQqVIiuAnbg0gAn9tovY4R4c13vnmG9pAAC8IBaEmHqZp1sV7RG/ktfOiYR/PmqRhqahWqRBELUvOSvDCAfszIQwyafUFpNMB9dKI4frQXApKYV06JpIP9a/CAg65rVWOqZQaK4E1Opy6Dl38ZuFKMcZw7CaCnL/fpW9gO3bxyNkfY8wbE4gkRTv/7ObX+AJT3jWMg0jKcURKR9V4FxFQBjyQdWDUVMSTCTPzB0n5NtNors5UU8WIP0kkCN0W5mowULTW/qVw301ep8lEic4h2yd9IWokkxhD9F675SHWV2nbq4GpLqpyspoRJiGKkVoEUtlPpY6dpzpfd4oikkUGoKjL0QhyEJ22orK1f4te6LBBfe+tOcF2t7ghtKllPQPoJ7My4Sryva9XWD43OQ7f+aW+iCxuqCtXGrqx75cmC7gGyEViW1tXQiZLI8y7VzR1+ZUeYhacdtT1jkF/l10YESmG3tWbfLisKKf/IJMqqPsCI1KXxperQHftIZyr7AQS0J+eQuHlDBNWJSEV9Oj0qvNtbr1QhNysoroReDqOxxnnHSkbVj7SHfZ8wGLFNvFVqt4qYtiI6HlKruFi8Vrupu1ML5ZKjntJB53LZ2qcfLX2mpafooRl3LNwmIjLxHIIPe0JB1qUQU8ZGUmJ9QqRoI4q9nGTqDx46ssmG2vmm1ix4KNSb/DyesDTaLQF+wJeQggnpl3QIr5eIJXl+iT3IeBc/fmKfdMg2msJkl2qFdemkgu6bAqTSReXtPAVbZdup/UfJ7ub3DIx+7+JZd/ltlxMrAO7JfMOWq9paOPjr0jujSwVumLqRSlZzu+u4jS7/rVL8vUGtVHQa4mPLLzLWE3+3bHD/foGdBj9gTIq+8G1w9YeSFJ03wWOuzP88NoWrrzoq4p/jVx3oSoijMEdeze4x3S8mo439pyPDI29pQ2kUTzK5bX0I1BQ2Sa3h5Hkez9UUu8ADSQoICkABIzSOh2c/LuX8SeQFotCEzJbzZPg/B9NiLi+E2LjNpQBb7R1Pi3z+QGUFMwU6PVhbVgw5Ect+CiNDc0PqukS1zUiWNVwqDvNEcwVx0HEUqRlkcEojlGnTp5p44WIOhDHl6SapxvPqEaL4K9De5+AxpwkA2DoFtb8h3xK/ycfoeyEapwbHPbWesbHnLI0ZeSHpCmw0JRssLfaTQdq/KwZ0+Zt99Er474NYHlvSGmaviE0fPhd30N58/GsVcZqfUFg2sjh0dVXBL3t62JykgtuBZ+GpnDqqBm2Rt1/6uL2y3nPP84/9yNjP0k5PKKc/viQ0baLxaAS4DuGojPAX3wI3bVMT3R1UloYHdbY3NnteTokGyT3Gmpk25K/a90on0mKg5JF/vw0IvnmkPr4VUDaMDR5omQM1YxvZ4tPiFErbquBmAXET8FW6LpxmjYTppZIR4/v3MKHGAtgsxNw3OulC6lxgBq5xiCnzQp8zmP9hgBtTgALs5GRRNWZUHrgddrmYhEcFZiIrJcZw1coZt4bLgQ1wRV1F83RKVE+r1SwPCj8jW8kBQYpCx2XkTtAYEu19/XHOYIu7vP71it0IVcCateAq8ptUNLhfxxStHVNk9/jFH5lcn8jj8X20Ak9kOHGiNTTGERWkK+Wqmkix7OntnzXhbzlSRtpQFXQbqARHabZnaQyGPB2OMpHvDcwdDCr7GSVkUnxLd01Zrx2OfbWUe5iu4ZNHZaBbYS6dUw/zg6feCCwpB4JRQWmZ9EExDE7g0HL/wNuU8V7bDykTQHwLhnbnDxWSgv2hyLEkpFmH1SBoDntPXcGqgIc8215M7Zfe1DLEk/EaIhySKYwNZQn62oo8NP6RhcxoVSf2vPAzRshVR4AG9taA/VIM3YBU4QtoOBhqgGfauahCwooAqRYMPNxApVItPG2T5DJscrUjxRXa3QamBLumJbLK69r/CgYunFtdcnfhVYiCBa3mVGec51a6c+bCmTg4vZq8CIImhZQ9pEBh5Q/eQal7E82ANE6LqE+GqSt2Woif0Q9dmoytfaQJ42pQqa68dSAmADo+pRHUz+/8sJVd+w9+7nhE4LXHfx40Sokfuo6lrPr028Aojzj/1cVOFJxpx+3Mx3xEPcsBoHy16HoQJRzkh1HcQGi89+ZrVKFIl1zO3mjRoRAfJfW9rMCENnVTxV9bkGnpuGF6ibh+guEsxa+XvlPrj52FeTuYoIAr8W6oCQFOBTiN4Soc9qGZA5WnoHhZYAlK2tlg/FlM6DEXLUwnfutth1hBYNo6eIZLxm5WcT+EpnDvqGrLhQtZ63x6jWuXOLTN/EgmixydhPgjp4fWnWSqpy+fWCTCK1pGXGBLKq/2BGQno2IKpu2m1ay2d2Urj6ltWx+22TnsjPezXIoAR0078J8srVd4DKuf4BgLZTxXAMMUW6h56RGJZrBt3QpUuojltKTZivBvzvrbMFBukQ9oPhQ/pDXjdWuFP6a6ZEeqDpdkQ+yfSJjL7RGqfcLmL2rZeypV5a3unYHGOhFPWQMWQPKNb4nhriId3Du+iPD19lAf0GWCtplQZgrzQkaERQbhAd9yNwzrp6/96OSZgZqE39p3kWLDtIoPS7ToBvqTjyinsYDRdoQKijYtdYdXgEb+uNDLm3XVE4wRijrbOxqwLGKSWpylguvg2TOB+kzTjpGFREtsTlKEG2DCH5+fRqUZfkyjY/MWSYbSaNPRYHwa22oTqY6ir5/Q5p7UzslTPdlxEyEL6X8PoEkaI1LLsB9mKhkAM2djB4iFBSl3TB1k1yMjlO5stNZEDqvgYqyiUYza1VnHYhK7lgNSpwpuwPOYG62MUIssM/tDIh4f/7Ri1TPkMYv0lWakxoxUhlMNOGHEncD6dn3cAnOPsfyAsDc6tcgcIAEip0VvTkD8J3HC3MLfEOYaTRenmAUdrgaHereJRLr2Zne5G6Q1K6/KxPsZd27bmyOisvNFH/lQPuztFa/wJfvFQ4RMcOxWWx+qZ3MK3UXuj71hyogspm9PJ+hA3qjvdIb5Ackg/JSQHKjb2nqjFtZTEWJ7y0qfmMd+g/QZIZefaCvixgh0JX+NywU9aSOu7B+NUmzDaWUMy6BEfVToEp/KS6VwoBv5QDDfuKw1xxKysy6onsdQSvY99MzowjWiPlpZciPQDCOSoC8jrdPTaLfnZeHVei068MV1T7PO1RrIgg6hAzoip4OVIrIm/15eGced/CXgKAN2n3UGZARcItBohon0CYFVFZ3+M0S6fZnUeRqUVTs8WUJrAdVrGPDhJStCxP7kgWTvWEO2jOLpIoGnzv9qbP7imYFRlxBnur1C+4w3k/lrqpO94iIopr5PU6lHGfvMdwygCHn8dMnEEfROKN7EWnRO+pLaQi+55e1SEpHqlISgehB1B8TYlo0UdkByJattQjHstl7NAhuFZazL0QrTUuY6Slp3jhm0EGmn5oohW45jDkV4Rm5Z2ZfkpOZE4LJJaGac0l9iSzHq5ocO5RPcrPxGCubtVPGtO4m06CVJstPhGLaGVCO8a9YoAzkM5m1xA7614z2vlYCKc/5M8csmkswHffCCP0b/l4kOPo2LBGqHxeh7yxI+l1o54+UMUsLnoofDLvbzCVxvHPVRH+O8IYQGjr2KUbjY/GRX6F1zA2FP5RHQgid6nqPxVveXcqSHs44sXorL1kL0UBH1CUZXTtRB4mAKJha5N8npI5QLtVcACrYc9JYzdMyVIHn6L+1k+y6DPCai+KjbBYI6gY+E8R4meQUNpb7K1WNWnym5+9+CRuG7Q183WUaojrcMBKZMSz8V7FhLor1SYFDfUIKoa8jPtb6kFA1G+NHnO99du2OWggZYKBQVh2fUWfqRDtwamZs24870d5dvkV4VOh4XswAFTxYVTkZoY8LSqY29XBa3EICfojcYuJNRQp7DpTEhEuFOmAaz65b61w/uFsudgyajsNTaNVzX26bjieb6HR4EF4hmvPnNgXbCK+DX6oo5WkQGaC2hyvH9avNh21fiDh8ltQ9oHjSlM5dzqi8tWago5caTEqf0cJfoWTYTw+DQ4TARPFePvUEZtxo8YQb5Lsra34R+ImWpZ/AS2nJ+fZcX+SdPuZiLYi1HHhVTss0hYUNP1M0tMWEWUUjVc/jE5NupdZWSUfPN1jdxHSA5BVjPdemuMseEJA0FenyoqoSdNHlkWwicA9fGG8Vpoz5O963ci+JoEHmiUPrEw9Z6Kg7EzSqk0AVyB8YpeVmGQXg9PFr9GFYT4kIyD6KHiKepNwONhXIMWf7yZLxKZYyZYA9Ysf4FhvGoEb8WugRiwdjpVr8WgjdoQbKpBREFmonnWsGCA9ViwKEJge2N618C84frgueuGaU/eIIehJYJRapuBjbQIneAnNcF1m8eWvn4yPdbeqAc01E9ci6h+aA5exKLM0/eEmg2ZJzmJ+Ze0vQQvice1gk/GyUBu2xt5XTEcmBXzeQrVdeTqcY+/mq1aEwXmhQia3C+Bih/mexPZO16oj159zu+RHj+hTFU7qvYFcsAPUVnKjG+JZwt5hLBZnPgel/PEFLS1HfgGiEStBcKZmJJfte8L9RMhC8QA3EPp4d5aLBDup9ZggX/lVOMkUVJ+ymSoiNzIwHS4n+ghnvsKT/cM3sVUhpcUz4HuiYb+yq7wrtTnkQj3wQiCJbeJ+ulc7NF5os1SCH8ucnEGhNoTKzjjwYc+Eh5kS4WHeNRw3bYY6ADun9JL5Z7d5pa4vH+Ifl0A06mRRFfQrFnpCQ+ApH/OX417xIgvbsTd/dhLpVc3lQd1yQxmYU9nTlqyNBgLu/sDx7wM1XYwT2uFrr4B569ZaDK2QYW/amXLOAbkmeCtioKy3hhs2Wq3yHBOp0fD6z8iMxRybMu3Qi4tZQMjEcEr/q0LwtqJNqLQDG3tUmIA6+1Egec6o2+qz8/3kGfNA8lxYFH8LCWkmkvFpgG4TiCivqWD7bIV2UBZ21yA16l2+Km3xTmUUh45vra1cwZtTYsY8R2EpW0OVqYMhGMj9gD08XZLXtFazJJpwB6ny5Rla33g3EsTs60fiwyYGPg5bmvVoUlsmT/Ua3yoxBrr+jlAY/Ht2iODrnDXOkBH+4YkPxNe77jGaSWOUtxOUOtznE3Ox7monpu0FoyuHzmL6uWw4mubs63r3d2XYaaKy3HGccDPHYM46oYQKywb20iKeGmDhOTo2KMGg7+DU/2gwBw+sWSwGvTp3CXIE0k3+Fg4id89Qojxb0qLWU9JgARDopw0IFD3i3AvLObVi4oYfFAAOsMqmsCLrxDBKc4aVT+GJu/6Vrtpht9hePhfdL4faMO+6dU1xLjtdvNMjAiWQ8Ltu5drCJXAo8j0S9ARxl4ILz6IXkPcr1cnNHRDZJNhEXZv4EcOpcjn0Ny+LiddCXhS7G73brywGUOM+ObiPrqMd26jH/JsQJR1PyE3ji8JeCbFY6AnFpQsVYRsXxYkCQ55oBSo6Qv5sbY7ySqtQz/06Hrz5i4dOEVeSy6iE5zo2C/bGHOO8D8tgZGsqE0A1pxY94ACqDJoKG46HxqxnmEASOB6+vVnelpWQhBK/Iuj6gOnZfiN6KntTPaEdBXZZ4FsvvnLOdyIGmsKRn3CYHVAChAln243R7N/puORSFAYsjIvB8xjJCfsZhB8VNcHQLnaexvrOIo58+H6OZpWEhVrxPytg9l/QsBOB0hCQH0/9pAViObL+oTxwGT2tQf0xakb2CLPNTcVZBtBl6/QaBx9JfdT9GwQeC95A/KPML4hKEa6+Uu/IHaw4D5wZU+DQsQfPfTLzzys1LK+3FoSrBV7TlAb4Vh7Saw0pHvrvk0qZabATZbvyxarCgK6COTGC4eZi4GiV5qHVHg7ruz8qYYvqVCzDzIS5ZBSvqpKFq+e5BK4/FC5r4rnV3F2gXEWInEbMrVBu0Xm89NG2sUYnvUaoii5QDRny3QQG6BtnTDpbkyY6pYglrmU3xsdP6OXLCQsyzesdXRtwegkHdOi581Kc7m4KIDduvHtUJQRf3ihCRJOvHkqlT1qpsW/RBsEoKrIybgMjOSnoeWgVuGw9SE3RuN6SEOwOD82CZuTYdh8+pee//+5pRYEYDHNccDH/J59LoYuV/Kogr5EPGPRHHHN8fdn+dbhNrM6mmBRnhFSKQjEM8vBv99Zja4X9i7H6vZAV35gbPzV9TX9vK7VIddSEZ4PzZjI+Cu1icMyo1qCokLF87CNcLmLvEutiULlqAUdhxyw2IbuuFVxY3w7ODnKZZTcmuh9FQI17rml0+t7mYnlrdKKgE/qqqi9j+yPca/4aEgnRiJN59zRjnhOeUlVqqrKQIp/McQ7Do9knHx2LJJK+KjU55SpE0+fvocoN3Jl6fJGiYEfIoSwYKObsbPm9lpXqUUaesx0TYGGCShKK9MLFDnoHwn5zzjok/CvYmANweWE2WEBGqFZlRN/JPxqlh4z5JPhgyYEaikwyQhU25Ggf1bWnpHmn7n59siXl82ghYPFuM59vGUB0MdumslcNSxIgiUDxdNxnqQJ1iembzCmDE3IKEUG/l1z5MqYEIL7q34aYu0PelIrVZ+J1gQ6SmnZo8rKrlEH2cP8yP1ooett1wxtYaFZTkUeLXWyqQ3iSoFY5L0nQv5ybLwwqcLWVwNYyF0O3RJ9GftUs7yQLu65XNE3BONq1ClxWJsr22RBh/1vrBy5/BEygFFkN0pFhyxkKD4DgDgOLUKuu6/aPPqIhKPS3hZ1zZTS2aun131jn3TV8fiiGeEaQ1v0jaN4PIPnZOghB7r45G9mkvYoN35JfyyzKnDYZpfG+EWrqy4kD9J5IcuAn5UNulmYL1U6yCkFnT18m6hWjJqsm1MAiuxkW/fH5iMPT19/cDlrzajfy441/yTXpCBlHm69vRRdVH9vgnOzR0BOpxrDB5U8MKSDlyCLJgOTAIAGi7ntNwPbZXjbWdFctqyTm6KrC227YJIP5Ief+/rfRfg32n6f+nLUBdsw/tqv4NxUzLK297vxkCge9GAOKm7g4U+RPN5vN9N7O2fW/o2Ohjpqx5UofWFEspMcGMUavU9BNJmS6qBisCun7Yy6Tq6wlkgm90xGHW7hJsiPMaPP2FTEF6ZTDhRUx161t1fXTICpf/qQJKPKaQtxCAyda+6+SMUXtkSOpji76kfZAPEt6EAX5/qAMwYkJ4deI0NliPM9gfCS6TnkI3dKJmyXbhZlEVqpNDymtHGjIr7qwHRAGHqKj6KXjGUqRbCFnZ82g429gWXKASWbIk5IoTOpdMkqK7NFF8fSxFsMC0yIB1JUZB5eXmpafrQYoePOUapEE6SZ9Ttr/AUZeIoGd1xvjvJsluw/DXPg+p5ZeVdgH8DUCGZedFptRazybeg28j3Ib4HO/X5J0j9+mY/hHI0Ba9pqjcVem+1JO9CIqvXe7pMVOnoTqIbPng4sfPKP0DTfdit4XRMuImqEUM5NdwBijii1PagDigD1ItbLnOuIotNJJUq0YTE+cWWWo4fzrBCj1YazP6eRUlLI6QxAqqE/QzE/tDI1swb39FFbWHB6eih0v15lWtaUzGHDpy7MgW19BkbdQQMxb51xsejE9+m/LSEGGdNyObevA6GK6r6pRaH9PWTyBqYPDsm6BDH4gMgN0i9FkYMd36AqPWVSgXUbvMQ9s8qZFuYoeFTkYv7o28XPGGL32nxYnqRNMbWaC1z7GDLjM2QTRVFO7+wJj35///mX6NZ84U7wGOp+n7XHSz4GbfeTxbVlP3KInmBEfMmKKbLiykZuGIbzvTaTClL5fG+9srIUnuTfDddnzQBqgxiodNOW8S1R/giBhCx4WMDaxueMavq0Ts8YI7PQMc2QJmAKQYjc6fz15KNWkV8hGwmwDCMRxl60DQ5cLs8HrtPIQtMQN5OqojIJmmQd+T4E3s5s/gLItbgbEg04Yw9sHrZim8frqdfScd/rY/z13UVs2n4RhLL4pYjff2KAFWrP1CUETOScwzPCU8KWxSQOOOiZYp2ECOiq2A/lnBhYVHs8X2nsOlPkOh2srvZ68mGLawJLPKJzs2hY7RCXvE4xGTDt8RAXav+Rtwor/+4hdsfebR7DrrZt56T3NNIfhT8RKW6jG2QFhS5H05uxVqQIdQDbwVdtC80ok7QX1RWoTHXb7h85pmoeAueGxYICnhBSOf2CVziHnZswdLWaGThYD+gBA4EYrqfPXbYumk+C3dQOSXjdD6817JZ3SkhHmJXWu9oTb4lesvnNpl/Vu5Z6aVl6hNcgJM1wOTjt2ssmjxAAAAAAAAAAAAAAAzkhl+Cq2gAAAAAAAAA" alt="">
+              <div>
+                <div class="kicker" style="font-size:11px">СЕРИАЛ</div>
+                <div class="tv-h2">Сердце зверя</div>
+                <div class="tv-meta">2026 · ★ 7.2 · триллер, драма</div>
+                <p class="tv-syn">Ветеран, вернувшийся с войны, спасает раненого волка — и оказывается в центре охоты, где каждый охотник сам становится добычей.</p>
+              </div>
+            </div>
+            <div class="tv-section">Варианты просмотра</div>
+            <div class="tv-card new">
+              <span class="group-icon"><svg class="ic" style="width:19px;height:19px"><use href="#i-layers"/></svg><em>3</em></span>
+              <div class="tinfo2">
+                <b>Сердце зверя (2026) S01E06 1080p | LostFilm</b>
+                <span>1080p · 1.6 ГБ · 3 источника · один торрент</span>
+              </div>
+              <div class="provs"><span class="prov">Torrent 1</span><span class="prov">Torrent 2</span><span class="prov">Torrent 3</span></div>
+              <div class="ep" style="width:76px;font-size:12.5px;color:var(--app-muted);text-align:center">S01E06</div>
+              <span class="tv-update"><svg class="ic"><use href="#i-plus"/></svg>S01E06</span>
+              <div class="tv-more focus"><svg class="ic" style="width:18px;height:18px"><use href="#i-chev-down"/></svg>Ещё 2</div>
+              <div class="tv-eye"><svg class="ic" style="width:22px;height:22px"><use href="#i-eye"/></svg></div>
+            </div>
+            <div class="tv-card">
+              <div class="tinfo2">
+                <b>Сердце зверя S01E06 2160p HDR | LostFilm</b>
+                <span>2160p · 7.8 ГБ · другое качество — отдельный выбор</span>
+              </div>
+              <div class="provs"><span class="prov">Torrent 1</span></div>
+              <div class="ep" style="width:76px;font-size:12.5px;color:var(--app-muted);text-align:center">S01E06</div>
+              <span class="tv-badge" style="color:var(--app-muted);border-color:var(--app-outline)">не дубль</span>
+              <div class="tv-eye"><svg class="ic" style="width:22px;height:22px"><use href="#i-eye"/></svg></div>
+            </div>
+            <div class="tv-card">
+              <div class="tinfo2">
+                <b>Сердце зверя S01E01–E06 1080p | Кубик в Кубе</b>
+                <span>1080p · 9.4 ГБ · сезонный пак — не дубль серии</span>
+              </div>
+              <div class="provs"><span class="prov">Torrent 2</span></div>
+              <div class="ep" style="width:86px;font-size:12.5px;color:var(--app-muted);text-align:center">S01E01–E06</div>
+              <span class="tv-badge" style="color:var(--app-muted);border-color:var(--app-outline)">не дубль</span>
+              <div class="tv-eye"><svg class="ic" style="width:22px;height:22px"><use href="#i-eye"/></svg></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="tv-hints">
+        <span class="tv-hint"><span class="key">OK</span>развернуть</span>
+        <span class="tv-hint"><span class="key">←</span>к строке</span>
+        <span class="tv-hint"><span class="key">≡</span>меню</span>
+      </div>
+    </div>
+
+    <div class="tv-focus">
+      <span>Фокус:</span>
+      <span class="fstep">строка · OK — смотреть</span><span class="arrow">→</span>
+      <span class="fstep on">«Ещё 2» · OK — развернуть</span><span class="arrow">→</span>
+      <span class="fstep">«Просмотрено»</span>
+      <span style="margin-left:auto">После раскрытия фокус остаётся на «Ещё 2» / «Свернуть».</span>
+    </div>
+
+    <div class="notes three">
+      <div class="note"><span class="n">1</span><div><b>Не под ОК строки</b><p>Раскрытие — отдельная фокус-остановка, иначе ОК на строке одновременно означал бы «смотреть» и «развернуть».</p></div></div>
+      <div class="note"><span class="n">2</span><div><b>Порядок и подсказка</b><p>Строка → «Ещё 2» → «Просмотрено». Внизу подсказка пульта меняется на «OK — развернуть».</p></div></div>
+      <div class="note"><span class="n">3</span><div><b>Представитель</b><p>ОК на строке запускает представителя группы. Если он не открылся — группа раскрывается, фокус уходит на следующий источник.</p></div></div>
+    </div>
+  </section>
+
+  <!-- INTEGRATION -->
+  <section class="sec" id="integration">
+    <div class="sec-head">
+      <div>
+        <div class="sec-kicker">Совместимость</div>
+        <h2>Как это дружит с новой серией и фильтрами</h2>
+        <p class="sub">Порядок операций: фильтры → сортировка новых наверх → группировка. Поэтому группа с новинкой стоит сверху, а фильтр по сезону/поиску скрывает её, если ни один источник не подходит.</p>
+      </div>
+    </div>
+    <div class="flow">
+      <div class="fcard"><div class="fk">01 · ФИЛЬТРЫ</div><h4>Сначала отбор</h4><p>Сезон, серия, поиск, провайдеры. Источники, не подходящие под фильтр, в группу не попадают.</p></div>
+      <div class="fcard"><div class="fk">02 · СОРТИРОВКА</div><h4>Новое — наверх</h4><p>Строки с неподтверждёнными событиями идут первыми. Группа наследует статус представителя.</p></div>
+      <div class="fcard"><div class="fk">03 · ГРУППИРОВКА</div><h4>Свернуть дубли</h4><p>Hash или фингерпринт. Группа показывает одного представителя и счётчик; все источники остаются внутри.</p></div>
+      <div class="fcard"><div class="fk">04 · ЗАПУСК</div><h4>Одна кнопка обновления</h4><p>Открывает представителя. <code>acknowledge</code> снимает объединённое покрытие группы; остальные события остаются.</p></div>
+    </div>
+    <div class="split" style="margin-top:18px">
+      <div class="panel">
+        <h3>Отметка и просмотр</h3>
+        <ul>
+          <li><span><b>Новая серия на группе.</b> Если событие есть у любого члена группы, кнопка обновления стоит на группе; нажатие открывает представителя.</span></li>
+          <li><span><b>Снятие — union.</b> После успешного запуска снимаем coverage всей группы, иначе скрытый дубль оставит бейдж на постере.</span></li>
+          <li><span><b>«Просмотрено» — по источнику.</b> Ключ остаётся <code>provider/row.id</code>; группа показывает «просмотрено», если отмечен любой её член.</span></li>
+          <li><span><b>Счётчики.</b> «Найдено: 6 строк» остаётся по сырым источникам, рядом — «2 группы».</span></li>
+        </ul>
+      </div>
+      <div class="panel">
+        <h3>Ошибки и запасные пути</h3>
+        <ul>
+          <li><span><b>Представитель умер.</b> Не удаляем дубль: раскрываем группу, помечаем failed, предлагаем следующий источник.</span></li>
+          <li><span><b>Раскрытие переживает rebuild.</b> Состояние хранится по стабильному group key, а не по индексу/провайдеру.</span></li>
+          <li><span><b>Фильтр меняется.</b> Группа пересобирается из подходящих источников; если не осталось ни одного — скрывается.</span></li>
+          <li><span><b>Старые ключи watched не трогаем.</b> Иначе потеряются отметки у существующих пользователей.</span></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- PLAN -->
+  <section class="sec" id="plan">
+    <div class="sec-head">
+      <div>
+        <div class="sec-kicker">План</div>
+        <h2>Минимальный первый шаг</h2>
+        <p class="sub">Сначала hash-группы и раскрытие на desktop/phone; фингерпринт и TV — следующим этапом. Сервер и провайдеров не трогаем.</p>
+      </div>
+    </div>
+    <div class="plan">
+      <div class="panel">
+        <div class="stage"><span class="num">1</span><div><b>Identity-хелпер</b><p><code>source_identity.dart</code>: btih из magnet, фингерпринт, группировка. <code>controller.sources</code> не меняем — новый getter.</p></div></div>
+        <div class="stage"><span class="num">2</span><div><b>Disclosure в SourceTable</b><p>Группа = строка + «Ещё N»; внутри — обычные строки. Сначала только hash-группы.</p></div></div>
+        <div class="stage"><span class="num">3</span><div><b>Android + TV</b><p>Та же группа на телефоне; на TV раскрытие — отдельная фокус-остановка и подсказка пульта.</p></div></div>
+        <div class="stage"><span class="num">4</span><div><b>Фингерпринт и ошибки</b><p>Группы без hash, failed-представитель, счётчики «строк / групп».</p></div></div>
+        <p style="margin:14px 0 0;color:var(--doc-muted);font-size:12.5px">Попутно: починить дедуп в <code>source_link_dialog.dart</code> — сейчас он сравнивает только <code>row.id</code> без провайдера.</p>
+      </div>
+      <div class="panel">
+        <h3>Что решить</h3>
+        <ul>
+          <li><span><b>Фингерпринт сразу или hash-only?</b> Рекомендую hash сразу, фингерпринт — вторым этапом, чтобы не рисковать ложными группами.</span></li>
+          <li><span><b>Фильтр по членам:</b> применять к источникам до группировки (рекомендую) или показывать группу, если подходит любой член.</span></li>
+          <li><span><b>Кнопка обновления:</b> одна на группу (рекомендую) или на каждом вложенном источнике тоже.</span></li>
+          <li><span><b>Вложенные источники:</b> нужен ли свой «Смотреть» в раскрытии? Рекомендую да — это и есть запасной путь.</span></li>
+          <li><span><b>Причина группы в UI:</b> показывать «btih/фингерпринт» в подписи или только в tooltip?</span></li>
+          <li><span><b>«Просмотрено»:</b> любой член или все? Рекомендую любой — иначе группа навсегда останется непросмотренной.</span></li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer">
+      <span>FreeScene · proposal · 9 декабря 2026</span>
+      <span>Статичный макет. Не реализовано; связан с кнопкой обновления и сортировкой новых.</span>
+    </div>
+  </section>
+</div>
+
+<script>
+  const root = document.documentElement;
+  document.querySelectorAll('[data-theme-set]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      root.dataset.theme = btn.dataset.themeSet;
+      document.querySelectorAll('[data-theme-set]').forEach(b => b.classList.toggle('active', b === btn));
+    });
+  });
+</script>
+</body>
+</html>
