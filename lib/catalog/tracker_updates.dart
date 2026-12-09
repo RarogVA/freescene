@@ -23,6 +23,19 @@ Set<String> _coverage(CatalogTitle title, CatalogSource source) {
   };
 }
 
+/// Stable partition: sources with unacknowledged releases keep their relative
+/// order and move above the rest. The caller applies its own filters first.
+List<T> pendingFirst<T>(
+  Iterable<T> items,
+  Set<String> Function(T item) eventsFor,
+) {
+  final pending = <T>[], rest = <T>[];
+  for (final item in items) {
+    (eventsFor(item).isEmpty ? rest : pending).add(item);
+  }
+  return [...pending, ...rest];
+}
+
 class _TrackerHistory {
   _TrackerHistory(this.known, this.pending, this.byTracker);
   final Map<String, Set<String>> byTracker;
@@ -247,37 +260,66 @@ class TrackerUpdates extends ChangeNotifier {
     } while (_again && !_disposed);
   }
 
-  String? label(CatalogTitle title, bool english) {
-    final history = _history[FavoritesController.key(title)];
-    if (history == null || history.pending.isEmpty) return null;
-    final pending = history.pending
-        .where(
-          (event) => _trackers.any(
-            (p) => history.byTracker[p.name]?.contains(event) == true,
-          ),
-        )
-        .toSet();
+  Set<String> _visiblePending(_TrackerHistory history) => {
+    for (final event in history.pending)
+      if (_trackers.any(
+        (p) => history.byTracker[p.name]?.contains(event) == true,
+      ))
+        event,
+  };
+
+  String? _eventLabel(
+    Set<String> pending,
+    bool english, {
+    bool compact = false,
+  }) {
     if (pending.isEmpty) return null;
     if (pending.contains('film')) {
-      return english
+      return compact
+          ? (english ? 'Film' : 'Фильм')
+          : english
           ? 'Film appeared on trackers'
           : 'Фильм появился на трекерах';
     }
     final seasons = pending.where((s) => !s.contains('E')).toList()..sort();
-    if (seasons.isNotEmpty) {
-      return '${english ? "New season" : "Новый сезон"} · ${seasons.last}';
-    }
-    return '${english ? "New episode" : "Новая серия"} · ${pending.last}';
+    final event = seasons.isNotEmpty
+        ? seasons.last
+        : (pending.toList()..sort()).last;
+    if (compact) return event;
+    final label = seasons.isNotEmpty
+        ? (english ? 'New season' : 'Новый сезон')
+        : (english ? 'New episode' : 'Новая серия');
+    return '$label · $event';
   }
 
-  Set<String> shownEvents(CatalogTitle title, CatalogSource source) {
+  /// Releases inside the card that contain a still-unacknowledged event.
+  /// Only events the title badge could show are considered, so a card never
+  /// offers a button for a mark that is filtered out by disabled trackers.
+  Set<String> pendingEvents(CatalogTitle title, CatalogSource source) {
     final history = _history[FavoritesController.key(title)];
-    if (history == null || !_trackers.contains(source.row.provider)) return {};
-    final coverage = _coverage(title, source);
-    return {
-      ...coverage.difference(history.known),
-      ...coverage.intersection(history.pending),
-    };
+    if (history == null ||
+        history.pending.isEmpty ||
+        !_trackers.contains(source.row.provider)) {
+      return {};
+    }
+    return _coverage(title, source).intersection(_visiblePending(history));
+  }
+
+  String? label(CatalogTitle title, bool english) {
+    final history = _history[FavoritesController.key(title)];
+    if (history == null) return null;
+    return _eventLabel(_visiblePending(history), english);
+  }
+
+  /// Compact event code for the per-release button: S01E06, S02 or Film.
+  String? compactLabel(Set<String> events, bool english) =>
+      _eventLabel(events, english, compact: true);
+
+  /// Action description shared by the tooltip and accessibility semantics.
+  String? actionTooltip(Set<String> events, bool english) {
+    final text = _eventLabel(events, english);
+    if (text == null) return null;
+    return '$text — ${english ? 'watch' : 'смотреть'}';
   }
 
   void acknowledge(CatalogTitle title, Set<String> shown) {

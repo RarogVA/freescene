@@ -19,7 +19,6 @@ import '../widgets/desktop_controls.dart';
 import '../domain/provider_display.dart';
 import 'source_metadata.dart';
 import 'watched.dart';
-import 'tracker_source_visibility.dart';
 import 'tracker_updates.dart';
 import 'truncated_text.dart';
 import 'source_format.dart';
@@ -855,6 +854,13 @@ class _SourceTableState extends State<SourceTable> {
     });
     try {
       await widget.onUseSource!(source, watch);
+      if (watch && mounted) {
+        final title = widget.title, updates = widget.updates;
+        if (title != null && updates != null) {
+          final events = updates.pendingEvents(title, source);
+          if (events.isNotEmpty) updates.acknowledge(title, events);
+        }
+      }
     } catch (e) {
       if (mounted) {
         setState(() => failures[key] = catalogError(e, widget.english));
@@ -870,6 +876,44 @@ class _SourceTableState extends State<SourceTable> {
         });
       }
     }
+  }
+
+  Widget _updateButton(CatalogSource source, String label, String tooltip) {
+    final key = '${source.row.provider.name}/${source.row.id}';
+    final loading = busy == key && busyWatch == true;
+    final button = FilledButton(
+      key: ValueKey('source-update-$key'),
+      onPressed: busy == null ? () => _use(source, true) : null,
+      style: FilledButton.styleFrom(
+        backgroundColor: const Color(0xff703b1b),
+        foregroundColor: const Color(0xffffc18a),
+        disabledBackgroundColor: const Color(0x44703b1b),
+        disabledForegroundColor: const Color(0x88ffc18a),
+        minimumSize: const Size(0, 38),
+        maximumSize: const Size(double.infinity, 38),
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        visualDensity: VisualDensity.standard,
+        shape: const StadiumBorder(),
+        side: const BorderSide(color: Color(0x80ffc18a)),
+        textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+      ),
+      child: loading
+          ? const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(AppIcons.trackerUpdate, size: 16),
+                const SizedBox(width: 6),
+                Text(label),
+              ],
+            ),
+    );
+    return Tooltip(message: tooltip, child: button);
   }
 
   Widget _actions(CatalogSource source) {
@@ -926,7 +970,7 @@ class _SourceTableState extends State<SourceTable> {
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
     final query = normalized(sourceSearch.text);
-    final sources = widget.sources
+    var sources = widget.sources
         .where(
           (source) =>
               !providerIsHidden(source.row.provider) &&
@@ -942,6 +986,14 @@ class _SourceTableState extends State<SourceTable> {
                       .contains(episode)),
         )
         .toList();
+    final updateTitle = widget.title;
+    final updates = widget.updates;
+    if (updateTitle != null && updates != null) {
+      sources = pendingFirst(
+        sources,
+        (source) => updates.pendingEvents(updateTitle, source),
+      );
+    }
     final scroll = _buildSourceScroll(context, sources);
     if (widget.toolbarBuilder case final toolbar?) {
       return Column(
@@ -1182,6 +1234,18 @@ class _SourceTableState extends State<SourceTable> {
           singleLine: true,
           scrollable: false,
         );
+        final updates = widget.updates;
+        final updateTitle = widget.title;
+        final pending = updateTitle == null || updates == null
+            ? const <String>{}
+            : updates.pendingEvents(updateTitle, source);
+        final updateLabel = pending.isEmpty
+            ? null
+            : updates!.compactLabel(pending, widget.english);
+        final updateTooltip = pending.isEmpty
+            ? null
+            : updates!.actionTooltip(pending, widget.english);
+        final isNew = pending.isNotEmpty;
         return Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: SourceActionOverlay(
@@ -1195,10 +1259,14 @@ class _SourceTableState extends State<SourceTable> {
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
               constraints: const BoxConstraints(minHeight: 54),
               decoration: BoxDecoration(
-                color: tableColor,
+                color: isNew
+                    ? Color.alphaBlend(const Color(0x22703b1b), tableColor)
+                    : tableColor,
                 borderRadius: BorderRadius.circular(24),
                 border: Border.all(
-                  color: Theme.of(context).colorScheme.outlineVariant,
+                  color: isNew
+                      ? const Color(0x99ffc18a)
+                      : Theme.of(context).colorScheme.outlineVariant,
                 ),
               ),
               child: Row(
@@ -1228,6 +1296,13 @@ class _SourceTableState extends State<SourceTable> {
                       ),
                     ),
                   if (!widget.game) ...[
+                    if (updateLabel != null &&
+                        source.canWatch &&
+                        widget.onUseSource != null &&
+                        (source.uri != null || source.topic != null)) ...[
+                      const SizedBox(width: 8),
+                      _updateButton(source, updateLabel, updateTooltip!),
+                    ],
                     const SizedBox(width: 8),
                     DesktopActionButton(
                       key: ValueKey('source-watched-$key'),
@@ -1282,12 +1357,7 @@ class _SourceTableState extends State<SourceTable> {
               PinnedHeaderSliver(child: header),
               SliverList(
                 delegate: SliverChildBuilderDelegate(
-                  (context, index) => TrackerSourceVisibility.wrap(
-                    sourceRow(sources[index]),
-                    widget.updates,
-                    widget.title,
-                    sources[index],
-                  ),
+                  (context, index) => sourceRow(sources[index]),
                   childCount: sources.length,
                 ),
               ),

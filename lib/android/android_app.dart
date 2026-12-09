@@ -8,7 +8,6 @@ import '../history/watch_history_page.dart';
 import '../history/history_playback.dart';
 import '../catalog/watched.dart';
 import '../catalog/tracker_updates.dart';
-import '../catalog/tracker_source_visibility.dart';
 
 import 'dart:async';
 import 'dart:io';
@@ -556,6 +555,7 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
       final inList = rows.any(
         (source) =>
             id == 'source-${source.row.provider.name}-${source.row.id}' ||
+            id == 'update-${source.row.provider.name}-${source.row.id}' ||
             id == 'watched-${source.row.provider.name}-${source.row.id}',
       );
       if (inList && id != sourceBackTarget) {
@@ -699,6 +699,39 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
     if (mounted) remote.restore(id, fallback: 'detail-back');
   }
 
+  void _acknowledgeSource(CatalogTitle? title, CatalogSource source) {
+    final updates = widget.updates;
+    if (title == null || updates == null) return;
+    final events = updates.pendingEvents(title, source);
+    if (events.isNotEmpty) updates.acknowledge(title, events);
+  }
+
+  Widget _sourceCard(CatalogTitle title, CatalogSource source) {
+    final english = preferences.english;
+    final updates = widget.updates;
+    final events = updates?.pendingEvents(title, source) ?? const <String>{};
+    return AndroidSourceCard(
+      source: source,
+      title: title,
+      posterCache: widget.posterCache,
+      previewDecodeWidth: budget.posterWidth,
+      focus: remote,
+      english: english,
+      series: title.kind == CatalogKind.series,
+      onDownload: !widget.runtime.tv && source.row.isTorrent
+          ? () => unawaited(downloadSource(source))
+          : null,
+      onPlay: source.canWatch ? () => unawaited(play(source)) : null,
+      updateLabel: events.isEmpty
+          ? null
+          : updates?.compactLabel(events, english),
+      updateTooltip: events.isEmpty
+          ? null
+          : updates?.actionTooltip(events, english),
+      onUpdate: source.canWatch ? () => unawaited(play(source)) : null,
+    );
+  }
+
   Future<void> downloadSource(CatalogSource source) async {
     if (playing) return;
     final epoch = ++playbackEpoch;
@@ -750,13 +783,18 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
     if (playing) return;
     final epoch = ++playbackEpoch;
     final target = remote.last;
+    final restoreTarget = target != null && target.startsWith('update-')
+        ? 'source-${target.substring('update-'.length)}'
+        : target;
     final selectedTitle = historyTitle ?? catalog.selected;
+    var opened = false;
     final identity = watchedIdentity(selectedTitle, source);
     final isSeries = selectedTitle?.kind == CatalogKind.series;
     setState(() => playing = true);
     try {
       if (widget.play != null) {
         await widget.play!(source);
+        opened = true;
       } else {
         final resolved = await widget.repository.resolve(source);
         if (!mounted || epoch != playbackEpoch) return;
@@ -793,6 +831,7 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
               },
             );
           }
+          opened = true;
           return;
         }
         final playback = await widget.repository.playback(
@@ -818,6 +857,7 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
                 replay?.data['webPlayer'] as int? ?? playback.webPlayer ?? 0,
             'episodes': playback.episodes.map((e) => e.toJson()).toList(),
           });
+          opened = true;
           return;
         }
         final url = playback.url;
@@ -837,6 +877,7 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
           'mimeType': playback.mimeType,
           'referrer': playback.referrer?.toString(),
         });
+        opened = true;
       }
     } catch (_) {
       if (replay != null) rethrow;
@@ -850,9 +891,10 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
         );
       }
     } finally {
+      if (opened) _acknowledgeSource(selectedTitle, source);
       if (mounted && epoch == playbackEpoch) {
         setState(() => playing = false);
-        remote.restore(target, fallback: 'detail-back');
+        remote.restore(restoreTarget, fallback: 'detail-back');
       }
     }
   }
@@ -2064,7 +2106,7 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
     final words = normalize(sourceQuery)
         .split(RegExp(r'\s+'))
         .where((w) => w.isNotEmpty);
-    return catalog.sources.where((source) {
+    final filtered = catalog.sources.where((source) {
       final text = normalize(
         [
           source.row.title,
@@ -2085,6 +2127,14 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
                 season: sourceSeason,
               ).contains(sourceEpisode));
     }).toList();
+    final title = catalog.selected;
+    final updates = widget.updates;
+    return title == null || updates == null
+        ? filtered
+        : pendingFirst(
+            filtered,
+            (source) => updates.pendingEvents(title, source),
+          );
   }
 
   void resetSourceScroll() {
@@ -2285,26 +2335,7 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
                       'source-row-${source.row.provider.name}-${source.row.id}',
                     ),
                     padding: const EdgeInsets.only(bottom: 8),
-                    child: TrackerSourceVisibility.wrap(
-                      AndroidSourceCard(
-                        source: source,
-                        title: title,
-                        posterCache: widget.posterCache,
-                        previewDecodeWidth: budget.posterWidth,
-                        focus: remote,
-                        english: preferences.english,
-                        series: title.kind == CatalogKind.series,
-                        onDownload: !widget.runtime.tv && source.row.isTorrent
-                            ? () => unawaited(downloadSource(source))
-                            : null,
-                        onPlay: source.canWatch
-                            ? () => unawaited(play(source))
-                            : null,
-                      ),
-                      widget.updates,
-                      title,
-                      source,
-                    ),
+                    child: _sourceCard(title, source),
                   ),
                 Wrap(
                   spacing: 8,

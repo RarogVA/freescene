@@ -24,6 +24,9 @@ class AndroidSourceCard extends StatelessWidget {
     this.title,
     this.posterCache,
     this.previewDecodeWidth = 240,
+    this.updateLabel,
+    this.updateTooltip,
+    this.onUpdate,
     super.key,
   });
   final CatalogSource source;
@@ -33,6 +36,8 @@ class AndroidSourceCard extends StatelessWidget {
   final VoidCallback? onPlay, onDownload;
   final PosterDiskCache? posterCache;
   final int previewDecodeWidth;
+  final String? updateLabel, updateTooltip;
+  final VoidCallback? onUpdate;
   String tr(String ru, String en) => english ? en : ru;
 
   Widget _preview(BuildContext context, double width) {
@@ -64,6 +69,33 @@ class AndroidSourceCard extends StatelessWidget {
     final watched = WatchedScope.of(context);
     final marked =
         title != null && watched?.sourceWatched(title!, source) == true;
+    final updateButton = updateLabel == null || onUpdate == null
+        ? null
+        : Tooltip(
+            message: updateTooltip ?? updateLabel!,
+            child: RemoteButton(
+              id: 'update-${row.provider.name}-${row.id}',
+              focus: focus,
+              radius: 24,
+              selected: true,
+              selectedBackground: const Color(0xff703b1b),
+              selectedForeground: const Color(0xffffc18a),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              onPressed: onUpdate,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(AppIcons.trackerUpdate, size: 18),
+                  const SizedBox(width: 6),
+                  Text(
+                    updateLabel!,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ],
+              ),
+            ),
+          );
+    final hasUpdate = updateLabel != null;
     final watchedButton = Tooltip(
       message: tr('Просмотрено', 'Watched'),
       child: RemoteButton(
@@ -99,8 +131,16 @@ class AndroidSourceCard extends StatelessWidget {
       return OverflowTooltip(
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: colors.surfaceContainer,
+            color: hasUpdate
+                ? Color.alphaBlend(
+                    const Color(0x22703b1b),
+                    colors.surfaceContainer,
+                  )
+                : colors.surfaceContainer,
             borderRadius: BorderRadius.circular(24),
+            border: hasUpdate
+                ? Border.all(color: const Color(0x66ffc18a))
+                : null,
           ),
           child: RemoteButton(
             key: ValueKey('source-card-${row.provider.name}-${row.id}'),
@@ -178,7 +218,10 @@ class AndroidSourceCard extends StatelessWidget {
                   ),
                   const SizedBox(width: 12),
                   ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: box.maxWidth * .55),
+                    constraints: BoxConstraints(
+                      maxWidth:
+                          box.maxWidth * (updateButton == null ? .55 : .45),
+                    ),
                     child: SourceMetadata(
                       source: source,
                       english: english,
@@ -200,6 +243,10 @@ class AndroidSourceCard extends StatelessWidget {
                         ),
                       ),
                     ),
+                  ],
+                  if (updateButton != null) ...[
+                    const SizedBox(width: 8),
+                    updateButton,
                   ],
                   const SizedBox(width: 8),
                   watchedButton,
@@ -230,9 +277,16 @@ class AndroidSourceCard extends StatelessWidget {
       key: ValueKey('source-card-${row.provider.name}-${row.id}'),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
+        color: hasUpdate
+            ? Color.alphaBlend(
+                const Color(0x22703b1b),
+                colors.surfaceContainerLow,
+              )
+            : colors.surfaceContainerLow,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: colors.outlineVariant),
+        border: Border.all(
+          color: hasUpdate ? const Color(0x66ffc18a) : colors.outlineVariant,
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -296,6 +350,10 @@ class AndroidSourceCard extends StatelessWidget {
                       ),
                     ),
             ),
+          if (updateButton != null) ...[
+            const SizedBox(height: 10),
+            Align(alignment: Alignment.centerLeft, child: updateButton),
+          ],
           const SizedBox(height: 10),
           Row(
             children: [
