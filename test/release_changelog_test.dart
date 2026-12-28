@@ -17,7 +17,8 @@ void main() {
       expect(ReleaseChangelog.shouldShow('2.2.10'), isFalse);
       expect(ReleaseChangelog.shouldShow('v2.0.9+68'), isTrue);
       expect(ReleaseChangelog.shouldShow('v2.1.0+69'), isTrue);
-      expect(ReleaseChangelog.shouldShow('v2.2.0+70'), isFalse);
+      expect(ReleaseChangelog.shouldShow('v2.2.0+70'), isTrue);
+      expect(ReleaseChangelog.shouldShow('v2.2.1+71'), isFalse);
       expect(ReleaseChangelog.shouldShow('1.10.11'), isTrue);
       expect(ReleaseChangelog.shouldShow(null), isTrue);
     },

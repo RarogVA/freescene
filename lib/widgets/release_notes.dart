@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 /// Published in-app release notes, newest first.
-const currentReleaseVersion = '2.2.0';
+const currentReleaseVersion = '2.2.1';
 
 Map<String, List<(IconData, String)>> releaseNotes({
   required bool english,
@@ -9,6 +9,28 @@ Map<String, List<(IconData, String)>> releaseNotes({
   required bool mobile,
 }) => {
   currentReleaseVersion: [
+    if (tv) ...[
+      (
+        Icons.tv_rounded,
+        english
+            ? 'The FreeScene button is now at the bottom of the left menu, below Settings. Press OK to open About and check for updates.'
+            : 'Кнопка FreeScene теперь в самом низу левого меню, под настройками. Нажмите ОК, чтобы открыть сведения о приложении и проверить обновления.',
+      ),
+      (
+        Icons.high_quality_outlined,
+        english
+            ? 'When the play button appears, the video quality is highlighted under the title. A dash means the quality is unknown.'
+            : 'Когда появляется кнопка воспроизведения, качество видео подсвечивается под названием. Прочерк означает, что качество неизвестно.',
+      ),
+    ] else
+      (
+        Icons.tv_rounded,
+        english
+            ? 'This update improves the Android TV menu and makes video quality easier to see when selecting a source.'
+            : 'В этом выпуске обновили меню Android TV и выделили качество видео в выбранной строке.',
+      ),
+  ],
+  '2.2.0': [
     (
       Icons.video_library_outlined,
       english
