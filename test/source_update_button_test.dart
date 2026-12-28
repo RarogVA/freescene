@@ -135,6 +135,17 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.select);
     await tester.pumpAndSettle();
     expect(opened, 1);
+    // A long update action and large text leave very little room for details.
+    await tester.binding.setSurfaceSize(const Size(446, 540));
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    expect(remote.last, 'source-fixture-a');
+    final quality = find.byKey(const ValueKey('source-info-quality-fixture-a'));
+    expect(tester.widget<Text>(quality).data, '1080p');
+    expect(quality.hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

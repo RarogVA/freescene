@@ -170,10 +170,6 @@ class AndroidSourceCard extends StatelessWidget {
               // a release update) has its own focus and must restore quality.
               final reveal =
                   onPlay != null && Focus.of(context).hasPrimaryFocus;
-              final subtitle = [
-                if (reveal && quality.isNotEmpty) quality,
-                if (details.isNotEmpty) details,
-              ].join('  ·  ');
               return Row(
                 children: [
                   SourceQualityControl(
@@ -227,17 +223,13 @@ class AndroidSourceCard extends StatelessWidget {
                             ],
                           ],
                         ),
-                        if (subtitle.isNotEmpty) ...[
+                        if (details.isNotEmpty || reveal) ...[
                           const SizedBox(height: 4),
-                          TruncatedText(
-                            subtitle,
-                            textKey: ValueKey('source-info-$id'),
-                            tooltipOrder: 1,
-                            style: TextStyle(
-                              fontFamily: 'Play',
-                              fontSize: 15,
-                              color: colors.onSurfaceVariant,
-                            ),
+                          _tvDetails(
+                            colors,
+                            id,
+                            details,
+                            focusedQuality: reveal ? quality : null,
                           ),
                         ],
                       ],
@@ -373,6 +365,59 @@ class AndroidSourceCard extends StatelessWidget {
             },
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _tvDetails(
+    ColorScheme colors,
+    String id,
+    String details, {
+    required String? focusedQuality,
+  }) {
+    final info = TruncatedText(
+      details,
+      textKey: ValueKey('source-info-$id'),
+      tooltipOrder: 1,
+      style: TextStyle(
+        fontFamily: 'Play',
+        fontSize: 15,
+        color: colors.onSurfaceVariant,
+      ),
+    );
+    if (focusedQuality == null) return info;
+
+    // Keep the resolution visible even when the episode list is ellipsized.
+    final label = Container(
+      margin: const EdgeInsets.only(right: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      decoration: BoxDecoration(
+        color: colors.primary.withValues(alpha: .16),
+        borderRadius: BorderRadius.circular(5),
+      ),
+      child: Text(
+        focusedQuality.isEmpty ? '—' : focusedQuality,
+        key: ValueKey('source-info-quality-$id'),
+        semanticsLabel: focusedQuality.isEmpty
+            ? tr('Качество неизвестно', 'Unknown quality')
+            : null,
+        style: TextStyle(
+          fontFamily: 'Play',
+          fontSize: 15,
+          fontWeight: FontWeight.w700,
+          color: colors.primary,
+        ),
+      ),
+    );
+    return LayoutBuilder(
+      builder: (context, bounds) => Row(
+        children: [
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: bounds.maxWidth),
+            child: FittedBox(fit: BoxFit.scaleDown, child: label),
+          ),
+          Expanded(child: info),
+        ],
       ),
     );
   }

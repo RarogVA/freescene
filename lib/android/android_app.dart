@@ -222,12 +222,12 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
     ],
     verticalGroups: const [
       [
-        'about-brand',
         'home',
         'kind-movies',
         'kind-series',
         'history',
         'settings',
+        'about-brand',
       ],
     ],
   );
@@ -1263,20 +1263,7 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      SizedBox(height: short ? 0 : 10),
-                      RemoteButton(
-                        id: 'about-brand',
-                        focus: remote,
-                        flat: true,
-                        radius: 22,
-                        padding: const EdgeInsets.all(4),
-                        onPressed: () => unawaited(about()),
-                        child: Tooltip(
-                          message: tr('О приложении', 'About'),
-                          child: BrandIcon(size: short || compact ? 38 : 48),
-                        ),
-                      ),
-                      SizedBox(height: short ? 8 : 20),
+                      const SizedBox(height: 10),
                       item(
                         'home',
                         AppIcons.home,
@@ -1324,6 +1311,19 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
                         tr('Настройки', 'Settings'),
                         settings,
                         selected: screen == 'settings',
+                      ),
+                      const SizedBox(height: 8),
+                      RemoteButton(
+                        id: 'about-brand',
+                        focus: remote,
+                        flat: true,
+                        radius: 22,
+                        padding: const EdgeInsets.all(4),
+                        onPressed: () => unawaited(about()),
+                        child: Tooltip(
+                          message: tr('О приложении', 'About'),
+                          child: BrandIcon(size: short || compact ? 38 : 48),
+                        ),
                       ),
                     ],
                   ),

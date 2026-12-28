@@ -92,8 +92,14 @@ void main() {
           of: quality,
           matching: find.text('1080p'),
         );
+        final infoQuality = find.byKey(
+          const ValueKey('source-info-quality-fixture-a'),
+        );
+        final info = find.byKey(const ValueKey('source-info-fixture-a'));
         final original = tester.getRect(quality);
+        final originalRow = tester.getRect(row);
         expect(resolution, findsOneWidget);
+        expect(infoQuality, findsNothing);
         tester.widget<OutlinedButton>(row).focusNode!.requestFocus();
         await tester.pumpAndSettle();
         final accent = BorderSide(color: theme.colorScheme.primary, width: 3);
@@ -118,11 +124,23 @@ void main() {
           ),
           findsOneWidget,
         );
-        final metadata = tester
-            .widget<Text>(find.byKey(const ValueKey('source-info-fixture-a')))
-            .data!;
+        expect(bounds, originalRow);
+        expect(tester.widget<Text>(infoQuality).data, '1080p');
+        expect(
+          tester.widget<Text>(infoQuality).style!.color,
+          theme.colorScheme.primary,
+        );
+        expect(
+          tester.getRect(infoQuality).right,
+          lessThan(tester.getRect(info).left),
+        );
+        expect(
+          tester.getCenter(infoQuality).dy,
+          closeTo(tester.getCenter(info).dy, 1),
+        );
+        final metadata = tester.widget<Text>(info).data!;
         expect(metadata, contains('S01E02'));
-        expect(metadata, startsWith('1080p'));
+        expect(metadata, isNot(contains('1080p')));
         expect(metadata, contains('1:00:00'));
         expect(metadata, contains('GB'));
         expect(find.byType(TransferSummary), findsNWidgets(2));
@@ -145,6 +163,7 @@ void main() {
         expect(tester.getRect(row), bounds);
         expect(tester.getRect(quality), original);
         expect(resolution, findsOneWidget);
+        expect(infoQuality, findsNothing);
         expect(find.byIcon(Icons.play_arrow_rounded), findsNothing);
         expect(
           tester.widget<OutlinedButton>(eye).focusNode!.hasPrimaryFocus,
@@ -197,7 +216,7 @@ void main() {
                         id: id,
                         provider: const SourceProvider('fixture'),
                         title: id == 'a' ? fullTitle : 'Short',
-                        quality: '1080p',
+                        quality: id == 'b' ? null : '1080p',
                         sizeBytes: 500000000,
                         watch: SourceKind.direct,
                         download: DownloadKind.unavailable,
@@ -232,7 +251,10 @@ void main() {
           .widget<Text>(find.byKey(const ValueKey('source-info-fixture-a')))
           .data!;
       expect(details, contains(fullEpisode));
-      expect(details, startsWith('1080p'));
+      Finder infoQuality(String id) =>
+          find.byKey(ValueKey('source-info-quality-fixture-$id'));
+      expect(tester.widget<Text>(infoQuality('a')).data, '1080p');
+      expect(infoQuality('a').hitTestable(), findsOneWidget);
       expect(
         tester.widget<OutlinedButton>(first).focusNode!.hasPrimaryFocus,
         isTrue,
@@ -244,6 +266,19 @@ void main() {
       final second = find.byKey(const ValueKey('remote-source-fixture-b'));
       tester.widget<OutlinedButton>(second).focusNode!.requestFocus();
       await tester.pumpAndSettle();
+      expect(infoQuality('a'), findsNothing);
+      expect(tester.widget<Text>(infoQuality('b')).data, '—');
+      expect(
+        tester.widget<Text>(infoQuality('b')).semanticsLabel,
+        'Unknown quality',
+      );
+      expect(
+        find.descendant(
+          of: second,
+          matching: find.byIcon(Icons.play_arrow_rounded),
+        ),
+        findsOneWidget,
+      );
       expect(
         find.text('$fullTitle\n$details', findRichText: true),
         findsNothing,

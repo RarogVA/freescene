@@ -605,6 +605,46 @@ void main() {
     },
   );
 
+  for (final collapsed in [false, true]) {
+    testWidgets(
+      'TV FreeScene button is last in the sidebar and D-pad order, collapsed=$collapsed',
+      (tester) async {
+        await launch(
+          tester,
+          preferences: Preferences(sidebarCollapsed: collapsed),
+        );
+        final settings = focusNode(tester, 'settings');
+        final brand = control('about-brand');
+        expect(
+          tester.getRect(brand).top,
+          greaterThan(tester.getRect(control('settings')).bottom),
+        );
+        expect(brand.hitTestable(), findsOneWidget);
+
+        focusNode(tester, 'kind-movies').requestFocus();
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pumpAndSettle();
+        expect(focusNode(tester, 'title-movies-0').hasPrimaryFocus, isTrue);
+
+        settings.requestFocus();
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        expect(focusNode(tester, 'about-brand').hasPrimaryFocus, isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.select);
+        await tester.pumpAndSettle();
+        expect(find.byType(AndroidAboutDialog), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(focusNode(tester, 'about-brand').hasPrimaryFocus, isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+        await tester.pumpAndSettle();
+        expect(settings.hasPrimaryFocus, isTrue);
+      },
+    );
+  }
+
   testWidgets('TV settings opens About from the desktop-style header action', (
     tester,
   ) async {
