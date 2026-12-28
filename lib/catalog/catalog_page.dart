@@ -22,6 +22,7 @@ import '../navigation/catalog_section_swipe.dart';
 import '../widgets/desktop_controls.dart';
 import '../domain/provider_display.dart';
 import 'source_metadata.dart';
+import 'source_quality_control.dart';
 import 'source_results.dart';
 import 'watched.dart';
 import 'tracker_updates.dart';
@@ -989,6 +990,7 @@ class _SourceTableState extends State<SourceTable> {
   final failures = <String, String>{};
   String tr(String ru, String en) => widget.english ? en : ru;
   Future<void> _use(CatalogSource source, bool watch) async {
+    if (busy != null || widget.onUseSource == null) return;
     final key = '${source.row.provider.name}/${source.row.id}';
     setState(() {
       busy = key;
@@ -1057,74 +1059,27 @@ class _SourceTableState extends State<SourceTable> {
     return Tooltip(message: tooltip, child: button);
   }
 
-  Widget _actions(CatalogSource source, {bool compact = false}) {
+  Widget _gameActions(CatalogSource source) {
     final key = '${source.row.provider.name}/${source.row.id}';
-    Widget action(bool watch) {
-      final label = watch
-          ? tr('Смотреть', 'Watch')
-          : widget.game
-          ? tr('Скачать для macOS', 'Download for macOS')
-          : tr('Скачать', 'Download');
-      final enabled =
-          busy == null &&
-          (watch ? source.canWatch : source.row.canDownload) &&
-          (source.uri != null || source.topic != null) &&
-          widget.onUseSource != null;
-      final icon = busy == key && busyWatch == watch
-          ? const SizedBox(
-              width: 20,
-              height: 20,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-          : Icon(watch ? Icons.play_arrow : AppIcons.download, size: 20);
-      final actionKey = ValueKey('source-${watch ? 'watch' : 'download'}-$key');
-      if (!widget.game && watch && !compact) {
-        final colors = Theme.of(context).colorScheme;
-        return FilledButton.icon(
-          key: actionKey,
-          icon: icon,
-          label: Text(label),
-          onPressed: enabled ? () => _use(source, true) : null,
-          style: FilledButton.styleFrom(
-            backgroundColor: colors.primary,
-            foregroundColor: colors.onPrimary,
-            textStyle: const TextStyle(
-              fontFamily: 'Play',
-              fontSize: 15,
-              fontWeight: FontWeight.bold,
-            ),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(15),
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            minimumSize: const Size(0, 40),
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          ),
-        );
-      }
-      return DesktopActionButton(
-        key: actionKey,
-        revealLabel: widget.game,
-        size: 40,
-        onPressed: enabled ? () => _use(source, watch) : null,
-        icon: watch ? Icons.play_arrow_rounded : AppIcons.download,
-        glyph: icon,
-        label: label,
-      );
-    }
-
+    final enabled =
+        busy == null &&
+        source.row.canDownload &&
+        (source.uri != null || source.topic != null) &&
+        widget.onUseSource != null;
     return Align(
       alignment: Alignment.centerLeft,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (!widget.game) ...[
-            Flexible(child: action(true)),
-            const SizedBox(width: 6),
-          ],
-          if (widget.game || source.row.canDownload)
-            Flexible(child: action(false)),
-        ],
+      child: DesktopActionButton(
+        key: ValueKey('source-download-$key'),
+        label: tr('Скачать для macOS', 'Download for macOS'),
+        size: 40,
+        onPressed: enabled ? () => _use(source, false) : null,
+        icon: AppIcons.download,
+        glyph: busy == key
+            ? const SizedBox.square(
+                dimension: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : null,
       ),
     );
   }
@@ -1420,12 +1375,29 @@ class _SourceTableState extends State<SourceTable> {
             ? row.title
             : sourceCaption(source, widget.english);
         final quality = sourceQuality(source);
-        final details = Column(
+        final usable =
+            widget.onUseSource != null &&
+            (source.uri != null || source.topic != null);
+        final canPlay = usable && source.canWatch;
+        final canDownload = usable && row.canDownload;
+        final game = widget.game;
+        final detailsLine = game
+            ? ''
+            : sourceDetails(
+                source,
+                title,
+                widget.english,
+                series: widget.series,
+              );
+        Widget details(bool revealed) => Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
             Tooltip(
               message: caption == row.title ? '' : row.title,
+              waitDuration: const Duration(milliseconds: 600),
+              preferBelow: false,
+              verticalOffset: 32,
               child: TruncatedText(
                 caption,
                 key: ValueKey('source-name-$key'),
@@ -1438,18 +1410,37 @@ class _SourceTableState extends State<SourceTable> {
             ),
             if (!widget.game) ...[
               const SizedBox(height: 5),
-              TruncatedText(
-                sourceDetails(
-                  source,
-                  title,
-                  widget.english,
-                  series: widget.series,
-                ),
-                style: TextStyle(
-                  fontFamily: 'Play',
-                  fontSize: 14,
-                  color: colors.onSurfaceVariant,
-                ),
+              Row(
+                children: [
+                  Flexible(
+                    child: TruncatedText(
+                      detailsLine,
+                      style: TextStyle(
+                        fontFamily: 'Play',
+                        fontSize: 14,
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  if (revealed && quality.isNotEmpty)
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: width < 400 ? 55 : 90,
+                      ),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          '  ·  $quality',
+                          key: ValueKey('source-info-quality-$key'),
+                          style: TextStyle(
+                            fontFamily: 'Play',
+                            fontSize: 14,
+                            color: colors.primary,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ],
             if (active)
@@ -1483,8 +1474,7 @@ class _SourceTableState extends State<SourceTable> {
             ? null
             : updates!.actionTooltip(pending, widget.english);
         final isNew = pending.isNotEmpty;
-        final game = widget.game;
-        final narrow = width < (isNew ? 920 : 760);
+        final narrow = isNew ? width < 780 : row.isTorrent && width < 620;
         final transfer = FittedBox(
           fit: BoxFit.scaleDown,
           child: TransferSummary(row, english: widget.english),
@@ -1499,41 +1489,44 @@ class _SourceTableState extends State<SourceTable> {
               _updateButton(source, updateLabel, updateTooltip!),
               const SizedBox(width: 8),
             ],
-            _actions(source, compact: width < 640),
-            const SizedBox(width: 8),
-            DesktopActionButton(
-              key: ValueKey('source-watched-$key'),
-              size: 40,
-              revealLabel: false,
-              label: tr('Просмотрено', 'Watched'),
-              selected:
-                  title != null &&
-                  watched?.sourceWatched(title, source) == true,
-              icon: Icons.visibility_outlined,
-              onPressed: title == null || watched == null
-                  ? null
-                  : () async {
-                      try {
-                        await watched.toggle(title, source);
-                      } catch (_) {
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                tr(
-                                  'Не удалось сохранить отметку',
-                                  'Could not save watched status',
+            GestureDetector(
+              // A disabled Watched button must not fall through to the row.
+              excludeFromSemantics: true,
+              onTap: title == null || watched == null ? () {} : null,
+              child: DesktopActionButton(
+                key: ValueKey('source-watched-$key'),
+                size: 40,
+                revealLabel: false,
+                label: tr('Просмотрено', 'Watched'),
+                selected:
+                    title != null &&
+                    watched?.sourceWatched(title, source) == true,
+                icon: Icons.visibility_outlined,
+                onPressed: title == null || watched == null
+                    ? null
+                    : () async {
+                        try {
+                          await watched.toggle(title, source);
+                        } catch (_) {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  tr(
+                                    'Не удалось сохранить отметку',
+                                    'Could not save watched status',
+                                  ),
                                 ),
                               ),
-                            ),
-                          );
+                            );
+                          }
                         }
-                      }
-                    },
+                      },
+              ),
             ),
           ],
         );
-        final card = Container(
+        Widget card(bool revealed) => Container(
           key: ValueKey('source-${row.provider.name}-${row.id}'),
           padding: EdgeInsets.symmetric(
             horizontal: width < 640 ? 12 : 18,
@@ -1542,7 +1535,7 @@ class _SourceTableState extends State<SourceTable> {
           decoration: BoxDecoration(
             color: isNew
                 ? Color.alphaBlend(const Color(0x22703b1b), tableColor)
-                : active
+                : (active || revealed)
                 ? Color.alphaBlend(
                     colors.primary.withValues(alpha: .07),
                     tableColor,
@@ -1552,7 +1545,7 @@ class _SourceTableState extends State<SourceTable> {
             border: Border.all(
               color: isNew
                   ? const Color(0x99ffc18a)
-                  : active
+                  : (active || revealed)
                   ? colors.primary.withValues(alpha: .55)
                   : colors.outlineVariant.withValues(alpha: .6),
             ),
@@ -1563,46 +1556,23 @@ class _SourceTableState extends State<SourceTable> {
               Row(
                 children: [
                   if (!game) ...[
-                    Container(
+                    SourceQualityControl(
                       key: ValueKey('source-quality-$key'),
-                      width: 70,
-                      height: 42,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: active
-                            ? colors.primary
-                            : colors.surfaceContainerHigh,
-                        border: Border.all(
-                          color: colors.outlineVariant.withValues(alpha: .55),
-                        ),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: quality.isEmpty
-                          ? Icon(
-                              Icons.video_library_outlined,
-                              size: 19,
-                              color: active
-                                  ? colors.onPrimary
-                                  : colors.onSurfaceVariant,
-                            )
-                          : FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text(
-                                quality,
-                                style: TextStyle(
-                                  color: active
-                                      ? colors.onPrimary
-                                      : colors.onSurface,
-                                  fontFamily: 'Play',
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ),
+                      quality: quality,
+                      english: widget.english,
+                      revealed: revealed,
+                      onPlay: canPlay ? () => _use(source, true) : null,
+                      onDownload: canDownload
+                          ? () => _use(source, false)
+                          : null,
+                      disabled: busy != null,
+                      busyWatch: busy == key ? busyWatch : null,
+                      playKey: ValueKey('source-watch-$key'),
+                      downloadKey: ValueKey('source-download-$key'),
                     ),
-                    const SizedBox(width: 16),
+                    SizedBox(width: width < 640 ? 10 : 16),
                   ],
-                  Expanded(child: details),
+                  Expanded(child: details(revealed)),
                   if (game) ...[
                     const SizedBox(width: 12),
                     ConstrainedBox(
@@ -1643,11 +1613,13 @@ class _SourceTableState extends State<SourceTable> {
                       )
                     else
                       const Spacer(),
-                    Flexible(
-                      flex: 3,
-                      fit: FlexFit.loose,
-                      child: FittedBox(fit: BoxFit.scaleDown, child: buttons),
-                    ),
+                    if (isNew)
+                      Flexible(
+                        flex: 2,
+                        child: FittedBox(fit: BoxFit.scaleDown, child: buttons),
+                      )
+                    else
+                      buttons,
                   ],
                 ),
               ],
@@ -1660,10 +1632,18 @@ class _SourceTableState extends State<SourceTable> {
               ? SourceActionOverlay(
                   key: ValueKey('source-actions-$key'),
                   busy: busy == key,
-                  actions: _actions(source),
-                  child: card,
+                  actions: _gameActions(source),
+                  child: card(false),
                 )
-              : card,
+              : _SourceInteraction(
+                  key: ValueKey('source-actions-$key'),
+                  enabled: canPlay || canDownload,
+                  busy: busy == key,
+                  onPlay: canPlay && busy == null
+                      ? () => _use(source, true)
+                      : null,
+                  builder: card,
+                ),
         );
       }
 
@@ -1718,5 +1698,47 @@ class _SourceTableState extends State<SourceTable> {
         ),
       );
     },
+  );
+}
+
+/// Keep hover changes local to one source. The nested buttons handle their
+/// own taps and keyboard activation before the row's default action.
+class _SourceInteraction extends StatefulWidget {
+  const _SourceInteraction({
+    required this.enabled,
+    required this.busy,
+    required this.onPlay,
+    required this.builder,
+    super.key,
+  });
+  final bool enabled, busy;
+  final VoidCallback? onPlay;
+  final Widget Function(bool revealed) builder;
+
+  @override
+  State<_SourceInteraction> createState() => _SourceInteractionState();
+}
+
+class _SourceInteractionState extends State<_SourceInteraction> {
+  bool hovered = false, focused = false;
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    cursor: widget.onPlay == null
+        ? MouseCursor.defer
+        : SystemMouseCursors.click,
+    onEnter: (_) => setState(() => hovered = true),
+    onExit: (_) => setState(() => hovered = false),
+    child: Focus(
+      canRequestFocus: false,
+      onFocusChange: (value) => setState(() => focused = value),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onPlay,
+        child: widget.builder(
+          widget.enabled && (hovered || focused || widget.busy),
+        ),
+      ),
+    ),
   );
 }

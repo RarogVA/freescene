@@ -37,7 +37,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     final remote = RemoteFocus(enabled: false);
     addTearDown(remote.dispose);
-    var opened = 0;
+    var opened = 0, played = 0;
     await tester.pumpWidget(
       MaterialApp(
         theme: FreeSceneTheme.create(true),
@@ -48,7 +48,7 @@ void main() {
             focus: remote,
             english: false,
             series: true,
-            onPlay: () {},
+            onPlay: () => played++,
             updateLabel: 'S01E06',
             updateTooltip: 'Новая серия · S01E06 — смотреть',
             onUpdate: () => opened++,
@@ -63,18 +63,12 @@ void main() {
       find.byKey(const ValueKey('source-card-fixture-a')),
     );
     expect(card.contains(tester.getCenter(update)), isTrue);
-    expect(
-      tester.getRect(update).bottom,
-      lessThanOrEqualTo(
-        tester
-            .getRect(find.byKey(const ValueKey('remote-watched-fixture-a')))
-            .top,
-      ),
-      reason: 'the update action sits above the player actions',
-    );
+    final eye = find.byKey(const ValueKey('remote-watched-fixture-a'));
+    expect(tester.getRect(update).overlaps(tester.getRect(eye)), isFalse);
     await tester.tap(update);
     await tester.pumpAndSettle();
     expect(opened, 1);
+    expect(played, 0);
     expect(tester.takeException(), isNull);
   });
 
@@ -125,9 +119,12 @@ void main() {
     tester.widget<OutlinedButton>(row).focusNode!.requestFocus();
     await tester.pumpAndSettle();
     expect(remote.last, 'source-fixture-a');
+    expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
     await tester.pumpAndSettle();
     expect(remote.last, 'update-fixture-a');
+    expect(find.byIcon(Icons.play_arrow_rounded), findsNothing);
+    expect(find.text('1080p'), findsOneWidget);
     final node = tester.widget<OutlinedButton>(update).focusNode!;
     expect(node.hasPrimaryFocus, isTrue);
     final side = tester.widget<OutlinedButton>(update).style!.side!.resolve({

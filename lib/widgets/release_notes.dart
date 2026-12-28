@@ -38,8 +38,22 @@ Map<String, List<(IconData, String)>> releaseNotes({
       (
         Icons.tv_rounded,
         english
-            ? 'A colored outline marks the focused source. Press OK to watch it. History is at the bottom of the left menu.'
-            : 'Выбранный источник выделен цветной рамкой. Нажмите ОК для запуска. История теперь внизу левого меню.',
+            ? 'The focused row shows a play icon in place of the quality label. Press OK to watch. History is at the bottom of the left menu.'
+            : 'В выбранной строке на месте качества появляется значок воспроизведения. Нажмите ОК для запуска. История теперь внизу левого меню.',
+      )
+    else if (mobile)
+      (
+        Icons.touch_app_outlined,
+        english
+            ? 'Tap a row to watch. Tap the quality label to see playback and available download options. A dash means the quality is unknown.'
+            : 'Нажмите на строку для просмотра или на качество, чтобы увидеть доступные действия. Прочерк означает, что качество неизвестно.',
+      )
+    else
+      (
+        Icons.mouse_outlined,
+        english
+            ? 'Hover over a row to see Watch and, when available, Download in the quality box. Click the row to watch. A dash means the quality is unknown.'
+            : 'Наведите указатель на строку. На месте качества появятся «Смотреть» и, если доступно, «Скачать». Клик по строке запускает просмотр. Прочерк означает, что качество неизвестно.',
       ),
     (
       Icons.search_rounded,

@@ -3,6 +3,7 @@ import '../widgets/app_icons.dart';
 import 'package:flutter/material.dart';
 
 import '../catalog/source_metadata.dart';
+import '../catalog/source_quality_control.dart';
 import '../catalog/watched.dart';
 import '../catalog/truncated_text.dart';
 import '../catalog/catalog_models.dart';
@@ -66,6 +67,8 @@ class AndroidSourceCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final row = source.row;
+    final id = '${row.provider.name}-${row.id}';
+    final quality = sourceQuality(source);
     final colors = Theme.of(context).colorScheme;
     final watched = WatchedScope.of(context);
     final marked =
@@ -101,7 +104,7 @@ class AndroidSourceCard extends StatelessWidget {
             ),
           );
     final hasUpdate = updateLabel != null;
-    final watchedButton = Tooltip(
+    final watchedIcon = Tooltip(
       message: tr('Просмотрено', 'Watched'),
       child: RemoteButton(
         id: 'watched-${row.provider.name}-${row.id}',
@@ -132,10 +135,18 @@ class AndroidSourceCard extends StatelessWidget {
         child: Icon(Icons.visibility_outlined, size: 22),
       ),
     );
+    // A disabled eye still owns its touch target. Do not let a tap there
+    // bubble up to playback on the enclosing row.
+    final watchedButton = title == null || watched == null
+        ? GestureDetector(
+            excludeFromSemantics: true,
+            behavior: HitTestBehavior.opaque,
+            onTap: () {},
+            child: watchedIcon,
+          )
+        : watchedIcon;
     if (focus.enabled) {
-      final quality = sourceQuality(source);
-      final subtitle = sourceDetails(source, title, english);
-      final id = '${row.provider.name}-${row.id}';
+      final details = sourceDetails(source, title, english, series: series);
       return OverflowTooltip(
         child: RemoteButton(
           key: ValueKey('source-card-$id'),
@@ -155,36 +166,24 @@ class AndroidSourceCard extends StatelessWidget {
             builder: (context, box) {
               final compact = box.maxWidth < 700;
               final large = MediaQuery.textScalerOf(context).scale(14) > 17;
+              // The enclosing row owns OK. An action inside it (Watched or
+              // a release update) has its own focus and must restore quality.
+              final reveal =
+                  onPlay != null && Focus.of(context).hasPrimaryFocus;
+              final subtitle = [
+                if (reveal && quality.isNotEmpty) quality,
+                if (details.isNotEmpty) details,
+              ].join('  ·  ');
               return Row(
                 children: [
-                  Container(
+                  SourceQualityControl(
                     key: ValueKey('source-quality-$id'),
-                    width: compact ? 58 : 70,
-                    height: 42,
-                    padding: const EdgeInsets.symmetric(horizontal: 5),
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: colors.surfaceContainerHigh,
-                      border: Border.all(color: colors.outlineVariant),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: quality.isEmpty
-                        ? Icon(
-                            Icons.video_library_outlined,
-                            size: 20,
-                            color: colors.onSurfaceVariant,
-                          )
-                        : FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              quality,
-                              style: const TextStyle(
-                                fontFamily: 'Play',
-                                fontWeight: FontWeight.w700,
-                                fontSize: 15,
-                              ),
-                            ),
-                          ),
+                    quality: quality,
+                    english: english,
+                    revealed: reveal,
+                    onPlay: onPlay,
+                    tv: true,
+                    width: compact ? 64 : 76,
                   ),
                   SizedBox(width: compact ? 10 : 16),
                   Expanded(
@@ -272,133 +271,171 @@ class AndroidSourceCard extends StatelessWidget {
         ),
       );
     }
-    Widget action(
-      String id,
-      IconData icon,
-      String label,
-      VoidCallback? onPressed,
-    ) => RemoteButton(
+    final preview = row.provider.descriptor?.showThumbnail == true;
+    final channel = [
+      source.channel,
+      source.audio,
+    ].whereType<String>().join(' · ');
+    final episode = series ? sourceEpisodeDisplay(source) : '—';
+    return _PhoneSource(
+      key: ValueKey('source-card-$id'),
       id: id,
-      focus: focus,
-      onPressed: onPressed,
-      radius: 24,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [Icon(icon, size: 20), const SizedBox(width: 6), Text(label)],
-      ),
-    );
-    return Container(
-      key: ValueKey('source-card-${row.provider.name}-${row.id}'),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: hasUpdate
-            ? Color.alphaBlend(
-                const Color(0x22703b1b),
-                colors.surfaceContainerLow,
-              )
-            : colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: hasUpdate ? const Color(0x66ffc18a) : colors.outlineVariant,
+      quality: quality,
+      english: english,
+      onPlay: onPlay,
+      onDownload: onDownload,
+      builder: (control, revealed) => RemoteButton(
+        id: 'source-$id',
+        focus: focus,
+        onPressed: onPlay,
+        selected: hasUpdate,
+        selectedBackground: Color.alphaBlend(
+          const Color(0x22703b1b),
+          colors.surfaceContainerLow,
         ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          LayoutBuilder(
+        selectedForeground: colors.onSurface,
+        alignment: Alignment.centerLeft,
+        child: Semantics(
+          label: onPlay == null ? null : tr('Смотреть', 'Watch'),
+          child: LayoutBuilder(
             builder: (context, box) {
-              final name = Column(
+              final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+              final narrow = box.maxWidth < 160 + 150 * scale;
+              final wide = box.maxWidth > 420 * scale;
+              final caption = Column(
+                mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Tooltip(
                     message: row.title,
                     child: Text(
                       row.title,
-                      maxLines: 2,
+                      maxLines: narrow ? 3 : 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
                   ),
-                  if (source.channel != null || source.audio != null)
+                  if (channel.isNotEmpty)
                     Text(
-                      [
-                        source.channel,
-                        source.audio,
-                      ].whereType<String>().join(' · '),
+                      channel,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: colors.onSurfaceVariant),
                     ),
                 ],
               );
-              return Row(
+              final metadata = SourceMetadata(
+                source: source,
+                english: english,
+                singleLine: true,
+                showQuality: revealed,
+              );
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (row.provider.descriptor?.showThumbnail == true) ...[
-                    _preview(context, box.maxWidth >= 600 ? 120 : 72),
-                    const SizedBox(width: 12),
-                  ],
-                  Expanded(child: name),
-                  if (series && box.maxWidth >= 620)
-                    Padding(
-                      padding: const EdgeInsets.only(left: 16),
-                      child: SizedBox(
-                        width: 100,
-                        child: Text(
-                          '${tr('Сезон / серия', 'Season / episode')}\n${sourceEpisodeDisplay(source)}',
-                        ),
-                      ),
+                  Row(
+                    children: [
+                      control,
+                      const SizedBox(width: 10),
+                      if (preview && wide) ...[
+                        _preview(context, box.maxWidth >= 600 ? 120 : 80),
+                        const SizedBox(width: 10),
+                      ],
+                      Expanded(child: caption),
+                      if (!narrow) ...[const SizedBox(width: 8), watchedButton],
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      if (preview && !wide) ...[
+                        _preview(context, 72),
+                        const SizedBox(width: 10),
+                      ],
+                      Expanded(child: metadata),
+                      if (narrow) ...[const SizedBox(width: 6), watchedButton],
+                    ],
+                  ),
+                  if (episode != '—') ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      "${tr('Сезон / серия', 'Season / episode')}: $episode",
+                      style: TextStyle(color: colors.onSurfaceVariant),
                     ),
+                  ],
+                  if (updateButton != null) ...[
+                    const SizedBox(height: 8),
+                    updateButton,
+                  ],
                 ],
               );
             },
           ),
-          const SizedBox(height: 8),
-          SourceMetadata(source: source, english: english, singleLine: true),
-          if (series)
-            LayoutBuilder(
-              builder: (context, box) => box.maxWidth >= 620
-                  ? const SizedBox.shrink()
-                  : Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Text(
-                        '${tr('Сезон / серия', 'Season / episode')}: ${sourceEpisodeDisplay(source)}',
-                      ),
-                    ),
-            ),
-          if (updateButton != null) ...[
-            const SizedBox(height: 10),
-            Align(alignment: Alignment.centerLeft, child: updateButton),
-          ],
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    action(
-                      'source-${row.provider.name}-${row.id}',
-                      Icons.play_arrow,
-                      tr('Смотреть', 'Watch'),
-                      onPlay,
-                    ),
-                    if (onDownload != null)
-                      action(
-                        'download-${row.provider.name}-${row.id}',
-                        AppIcons.download,
-                        tr('Скачать', 'Download'),
-                        onDownload,
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              watchedButton,
-            ],
-          ),
-        ],
+        ),
       ),
     );
+  }
+}
+
+/// Keep disclosure local to this source, including when a late result reorders
+/// the list. Tapping outside the badge still performs the tapped action.
+class _PhoneSource extends StatefulWidget {
+  const _PhoneSource({
+    required this.builder,
+    required this.id,
+    required this.quality,
+    required this.english,
+    required this.onPlay,
+    required this.onDownload,
+    super.key,
+  });
+  final Widget Function(Widget control, bool revealed) builder;
+  final String id, quality;
+  final bool english;
+  final VoidCallback? onPlay, onDownload;
+
+  @override
+  State<_PhoneSource> createState() => _PhoneSourceState();
+}
+
+class _PhoneSourceState extends State<_PhoneSource> {
+  bool revealed = false;
+
+  void reveal(bool value) {
+    if (revealed != value) setState(() => revealed = value);
+  }
+
+  VoidCallback? action(VoidCallback? run) => run == null
+      ? null
+      : () {
+          reveal(false);
+          run();
+        };
+
+  @override
+  Widget build(BuildContext context) {
+    final control = TapRegion(
+      enabled: revealed,
+      onTapOutside: (_) => reveal(false),
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onFocusChange: reveal,
+        child: SourceQualityControl(
+          key: ValueKey('source-quality-${widget.id}'),
+          quality: widget.quality,
+          english: widget.english,
+          width: 96,
+          revealed: revealed,
+          onReveal: () => reveal(true),
+          onPlay: action(widget.onPlay),
+          onDownload: action(widget.onDownload),
+          playKey: ValueKey('source-play-${widget.id}'),
+          downloadKey: ValueKey('remote-download-${widget.id}'),
+        ),
+      ),
+    );
+    return widget.builder(control, revealed);
   }
 }

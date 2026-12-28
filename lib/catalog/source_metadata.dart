@@ -54,10 +54,11 @@ class SourceMetadata extends StatelessWidget {
     required this.english,
     this.singleLine = false,
     this.scrollable = true,
+    this.showQuality = true,
     super.key,
   });
   final CatalogSource source;
-  final bool english, singleLine, scrollable;
+  final bool english, singleLine, scrollable, showQuality;
   @override
   Widget build(BuildContext context) {
     final row = source.row;
@@ -93,7 +94,8 @@ class SourceMetadata extends StatelessWidget {
         ),
       ),
     );
-    final quality = row.provider.descriptor?.qualityInPlayer == true
+    final quality =
+        !showQuality || row.provider.descriptor?.qualityInPlayer == true
         ? null
         : compactQuality(row.quality);
     final details = [

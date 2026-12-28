@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -35,7 +37,7 @@ CatalogSource source(String id) => CatalogSource(
 void main() {
   for (final dark in [true, false]) {
     testWidgets(
-      'TV focuses the full row or Watched without a separate play button dark=$dark',
+      'TV swaps quality for play only while the row owns OK dark=$dark',
       (tester) async {
         await tester.binding.setSurfaceSize(const Size(960, 540));
         addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -74,6 +76,7 @@ void main() {
                           english: true,
                           series: true,
                           onPlay: () => plays++,
+                          onDownload: () => fail('No downloads on TV'),
                         ),
                     ],
                   ),
@@ -84,6 +87,13 @@ void main() {
         );
         final row = find.byKey(const ValueKey('remote-source-fixture-a'));
         final eye = find.byKey(const ValueKey('remote-watched-fixture-a'));
+        final quality = find.byKey(const ValueKey('source-quality-fixture-a'));
+        final resolution = find.descendant(
+          of: quality,
+          matching: find.text('1080p'),
+        );
+        final original = tester.getRect(quality);
+        expect(resolution, findsOneWidget);
         tester.widget<OutlinedButton>(row).focusNode!.requestFocus();
         await tester.pumpAndSettle();
         final accent = BorderSide(color: theme.colorScheme.primary, width: 3);
@@ -98,22 +108,32 @@ void main() {
         expect(bounds.contains(eyeBounds.center), isTrue);
         expect(tester.getSize(row).height, lessThanOrEqualTo(90));
         final center = tester.getCenter(row).dy;
-        final quality = find.byKey(const ValueKey('source-quality-fixture-a'));
         expect(tester.getCenter(quality).dy, closeTo(center, 1));
+        expect(tester.getRect(quality), original);
+        expect(resolution, findsNothing);
         expect(
-          find.descendant(of: quality, matching: find.text('1080p')),
+          find.descendant(
+            of: quality,
+            matching: find.byIcon(Icons.play_arrow_rounded),
+          ),
           findsOneWidget,
         );
         final metadata = tester
             .widget<Text>(find.byKey(const ValueKey('source-info-fixture-a')))
             .data!;
         expect(metadata, contains('S01E02'));
+        expect(metadata, startsWith('1080p'));
         expect(metadata, contains('1:00:00'));
         expect(metadata, contains('GB'));
         expect(find.byType(TransferSummary), findsNWidgets(2));
         expect(tester.getCenter(eye).dy, closeTo(center, 1));
         expect(find.text('Watch'), findsNothing);
-        expect(find.byIcon(Icons.play_arrow_rounded), findsNothing);
+        expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
+        expect(find.byTooltip('Download'), findsNothing);
+        expect(
+          find.descendant(of: row, matching: find.byType(OutlinedButton)),
+          findsOneWidget,
+        );
         expect(buttonBorder(row), accent);
         expect(buttonBorder(eye), neutral);
         await tester.sendKeyEvent(LogicalKeyboardKey.select);
@@ -123,6 +143,9 @@ void main() {
         expect(buttonBorder(row), neutral);
         expect(buttonBorder(eye), accent);
         expect(tester.getRect(row), bounds);
+        expect(tester.getRect(quality), original);
+        expect(resolution, findsOneWidget);
+        expect(find.byIcon(Icons.play_arrow_rounded), findsNothing);
         expect(
           tester.widget<OutlinedButton>(eye).focusNode!.hasPrimaryFocus,
           isTrue,
@@ -202,13 +225,14 @@ void main() {
       for (final id in ['b', 'c']) {
         expect(badgeRight(id), badgeRight('a'));
       }
+      final first = find.byKey(const ValueKey('remote-source-fixture-a'));
+      tester.widget<OutlinedButton>(first).focusNode!.requestFocus();
+      await tester.pumpAndSettle();
       final details = tester
           .widget<Text>(find.byKey(const ValueKey('source-info-fixture-a')))
           .data!;
       expect(details, contains(fullEpisode));
-      final first = find.byKey(const ValueKey('remote-source-fixture-a'));
-      tester.widget<OutlinedButton>(first).focusNode!.requestFocus();
-      await tester.pumpAndSettle();
+      expect(details, startsWith('1080p'));
       expect(
         tester.widget<OutlinedButton>(first).focusNode!.hasPrimaryFocus,
         isTrue,
@@ -281,8 +305,18 @@ void main() {
       ];
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await mouse.addPointer(location: Offset.zero);
-      await mouse.moveTo(tester.getTopLeft(row) + const Offset(100, 25));
+      expect(watch.hitTestable(), findsNothing);
+      expect(download.hitTestable(), findsNothing);
+      await mouse.moveTo(tester.getCenter(name));
       await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('source-info-quality-fixture/a')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('source-watch-fixture/b')).hitTestable(),
+        findsNothing,
+      );
       await mouse.moveTo(tester.getTopLeft(watch) + const Offset(16, 16));
       await tester.pump(const Duration(milliseconds: 100));
       expect([
@@ -290,22 +324,19 @@ void main() {
         tester.getRect(badge),
         tester.getRect(row),
       ], before);
-      expect(
-        tester.getRect(watch).right,
-        lessThan(tester.getRect(download).left),
-      );
+      expect(tester.getRect(watch).right, tester.getRect(download).left);
       await tester.pumpAndSettle();
-      expect(tester.getSize(watch).width, greaterThan(70));
+      expect(tester.getSize(badge), const Size(88, 44));
+      expect(
+        tester.getRect(watch).expandToInclude(tester.getRect(download)),
+        tester.getRect(badge),
+      );
       for (final action in [watch, download]) {
         final rect = tester.getRect(action);
         final card = tester.getRect(row);
-        expect(rect.height, 40);
+        expect(rect.size, const Size.square(44));
         expect(rect.top - card.top, closeTo(card.bottom - rect.bottom, .01));
       }
-      expect(
-        tester.getRect(watch).right,
-        lessThan(tester.getRect(download).left),
-      );
       // Click the play icon and the adjacent download action.
       await tester.tapAt(tester.getTopLeft(watch) + const Offset(16, 16));
       await tester.pumpAndSettle();
@@ -315,6 +346,8 @@ void main() {
       await tester.pumpAndSettle();
       await mouse.moveTo(Offset.zero);
       await tester.pumpAndSettle();
+      expect(watch.hitTestable(), findsNothing);
+      expect(download.hitTestable(), findsNothing);
       expect([
         tester.getRect(name),
         tester.getRect(badge),
@@ -327,15 +360,147 @@ void main() {
         ),
       ).requestFocus();
       await tester.pumpAndSettle();
+      expect(watch.hitTestable(), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
       expect([
         tester.getRect(name),
         tester.getRect(badge),
         tester.getRect(row),
       ], before);
       await mouse.removePointer();
+      await tester.pumpWidget(const SizedBox());
       expect(tester.takeException(), isNull);
     }
-    expect(actions, [true, false, true, false]);
+    expect(actions, [true, false, true, true, false, true]);
     await tester.binding.setSurfaceSize(null);
   });
+  testWidgets('desktop row plays, except for download and watched', (
+    tester,
+  ) async {
+    const channel = MethodChannel('fixture/desktop-row');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'setWatched');
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final watched = WatchedController(channel);
+    addTearDown(watched.dispose);
+    final calls = <bool>[];
+    final pending = Completer<void>();
+    final item = source('a');
+    await tester.pumpWidget(
+      WatchedScope(
+        controller: watched,
+        child: MaterialApp(
+          home: Scaffold(
+            body: SourceTable(
+              title: title,
+              sources: [item],
+              english: true,
+              game: false,
+              series: true,
+              onUseSource: (s, watch) async {
+                calls.add(watch);
+                if (!watch) await pending.future;
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    final eye = find.byKey(const ValueKey('source-watched-fixture/a'));
+    final name = find.byKey(const ValueKey('source-name-fixture/a'));
+    final download = find.byKey(const ValueKey('source-download-fixture/a'));
+    await mouse.moveTo(tester.getCenter(eye));
+    await tester.pumpAndSettle();
+    for (final mark in [true, false]) {
+      await tester.tap(eye);
+      await tester.pumpAndSettle();
+      expect(watched.sourceWatched(title, item), mark);
+      expect(calls, isEmpty);
+    }
+    for (final target in [
+      name,
+      find.textContaining('Seeds 20'),
+      find.textContaining('S01E02').last,
+    ]) {
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+    expect(calls, [true, true, true]);
+    await tester.tapAt(
+      tester.getRect(download).centerLeft + const Offset(.5, 0),
+    );
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    await tester.tap(name);
+    await tester.tap(download);
+    expect(calls, [true, true, true, false]);
+    pending.complete();
+    await tester.pumpAndSettle();
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+  });
+  testWidgets(
+    'unknown video quality uses the dash and playback fills a single slot',
+    (tester) async {
+      final item = CatalogSource(
+        row: const SourceRow(
+          id: 'web',
+          provider: SourceProvider('fixture'),
+          title: 'Unknown',
+          watch: SourceKind.embed,
+          download: DownloadKind.unavailable,
+        ),
+        uri: Uri.parse('https://example.test/video'),
+      );
+      final calls = <bool>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SourceTable(
+              sources: [item],
+              english: false,
+              game: false,
+              series: false,
+              onUseSource: (_, watch) async => calls.add(watch),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final badge = find.byKey(const ValueKey('source-quality-fixture/web'));
+      final watch = find.byKey(const ValueKey('source-watch-fixture/web'));
+      expect(
+        find.bySemanticsLabel(RegExp('Качество неизвестно')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: badge,
+          matching: find.byIcon(Icons.video_library_outlined),
+        ),
+        findsNothing,
+      );
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(badge));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(watch), tester.getRect(badge));
+      expect(
+        find.byKey(const ValueKey('source-download-fixture/web')),
+        findsNothing,
+      );
+      await tester.tap(watch);
+      await tester.pumpAndSettle();
+      expect(calls, [true]);
+    },
+  );
 }

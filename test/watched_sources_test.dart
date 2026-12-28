@@ -117,11 +117,13 @@ void main() {
       final provider = tester.getRect(
         find.byKey(const ValueKey('bubble-provider')),
       );
-      final quality = tester.getRect(
-        find.byKey(const ValueKey('bubble-quality')),
-      );
+      final quality = find.byKey(const ValueKey('source-quality-fixture-a'));
+      final play = find.byKey(const ValueKey('source-play-fixture-a'));
+      final download = find.byKey(const ValueKey('remote-download-fixture-a'));
+      final badge = tester.getRect(quality);
       final size = tester.getRect(find.byKey(const ValueKey('bubble-size')));
-      expect(provider.top, quality.top);
+      expect(find.text('1080p'), findsOneWidget);
+      expect(find.byKey(const ValueKey('bubble-quality')), findsNothing);
       expect(size.top, provider.top);
       expect(
         tester.getRect(find.byKey(const ValueKey('bubble-duration'))).top,
@@ -134,15 +136,169 @@ void main() {
       final card = tester.getRect(
         find.byKey(const ValueKey('source-card-fixture-a')),
       );
-      for (final label in ['Смотреть', 'Скачать']) {
-        expect(card.contains(tester.getCenter(find.text(label))), isTrue);
-        await tester.tap(find.text(label));
+      expect(play.hitTestable(), findsNothing);
+      expect(download.hitTestable(), findsNothing);
+      for (final action in [play, download]) {
+        await tester.tap(quality);
+        await tester.pumpAndSettle();
+        expect(plays, action == play ? 0 : 1);
+        expect(downloads, 0);
+        expect(tester.getRect(quality), badge);
+        expect(
+          tester.getRect(find.byKey(const ValueKey('source-card-fixture-a'))),
+          card,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('bubble-quality')),
+            matching: find.text('1080p'),
+          ),
+          findsOneWidget,
+        );
+        expect(tester.getSize(play), tester.getSize(download));
+        expect(tester.getSize(play).shortestSide, greaterThanOrEqualTo(44));
+        expect(
+          tester.getRect(play).expandToInclude(tester.getRect(download)),
+          badge,
+        );
+        expect(card.contains(tester.getCenter(action)), isTrue);
+        expect(action.hitTestable(), findsOneWidget);
+        await tester.tap(action);
+        await tester.pumpAndSettle();
+        expect(play.hitTestable(), findsNothing);
       }
       expect(plays, 1);
       expect(downloads, 1);
+      await tester.tap(find.text('A source title'));
+      await tester.pumpAndSettle();
+      expect(plays, 2);
+      await tester.tap(quality);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('bubble-provider')));
+      await tester.pumpAndSettle();
+      expect(plays, 3);
+      expect(download.hitTestable(), findsNothing);
       expect(tester.takeException(), isNull);
     });
   }
+  testWidgets('phone reveals one source at a time without consuming row taps', (
+    tester,
+  ) async {
+    final remote = RemoteFocus(enabled: false);
+    addTearDown(remote.dispose);
+    final plays = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 288,
+            child: Column(
+              children: [
+                for (final id in ['a', 'b'])
+                  AndroidSourceCard(
+                    source: source(id),
+                    title: title,
+                    focus: remote,
+                    english: true,
+                    series: false,
+                    onPlay: () => plays.add(id),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    Finder quality(String id) =>
+        find.byKey(ValueKey('source-quality-fixture-$id'));
+    Finder play(String id) =>
+        find.byKey(ValueKey('source-play-fixture-$id')).hitTestable();
+    await tester.tap(quality('a'));
+    await tester.pumpAndSettle();
+    expect(play('a'), findsOneWidget);
+    await tester.tap(quality('b'));
+    await tester.pumpAndSettle();
+    expect(play('a'), findsNothing);
+    expect(play('b'), findsOneWidget);
+    expect(plays, isEmpty);
+    await tester.tap(find.byKey(const ValueKey('remote-watched-fixture-b')));
+    await tester.pumpAndSettle();
+    expect(
+      plays,
+      isEmpty,
+      reason: 'A disabled Watched button should not start playback',
+    );
+    await tester.tap(quality('b'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('A source title').first);
+    await tester.pumpAndSettle();
+    expect(plays, ['a']);
+    expect(play('b'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets(
+    'phone watch-only sources preserve a separate watched action at large text',
+    (tester) async {
+      const channel = MethodChannel('fixture/phone-watched');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final calls = <MethodCall>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final watched = WatchedController(channel);
+      final remote = RemoteFocus(enabled: false);
+      final item = source('a', metadata: false);
+      var plays = 0;
+      await tester.pumpWidget(
+        WatchedScope(
+          controller: watched,
+          child: MaterialApp(
+            home: Scaffold(
+              body: MediaQuery(
+                data: const MediaQueryData(textScaler: TextScaler.linear(1.5)),
+                child: SizedBox(
+                  width: 288,
+                  child: AndroidSourceCard(
+                    source: item,
+                    title: title,
+                    focus: remote,
+                    english: true,
+                    series: false,
+                    onPlay: () => plays++,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final eye = find.byKey(const ValueKey('remote-watched-fixture-a'));
+      final badge = find.byKey(const ValueKey('source-quality-fixture-a'));
+      final play = find.byKey(const ValueKey('source-play-fixture-a'));
+      expect(find.byTooltip('Download'), findsNothing);
+      await tester.tap(badge);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(play), tester.getRect(badge));
+      expect(play.hitTestable(), findsOneWidget);
+      await tester.tap(eye);
+      await tester.pumpAndSettle();
+      expect(plays, 0);
+      expect(calls.single.method, 'setWatched');
+      expect(watched.sourceWatched(title, item), isTrue);
+      expect(play.hitTestable(), findsNothing);
+      await tester.tap(badge);
+      await tester.pumpAndSettle();
+      await tester.tap(play);
+      await tester.pumpAndSettle();
+      expect(plays, 1);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      watched.dispose();
+      remote.dispose();
+    },
+  );
   testWidgets('unknown metadata produces no placeholders', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
