@@ -9,6 +9,7 @@ import 'package:freescene/catalog/catalog_models.dart';
 import 'package:freescene/catalog/catalog_page.dart';
 import 'package:freescene/catalog/watched.dart';
 import 'package:freescene/catalog/truncated_text.dart';
+import 'package:freescene/catalog/transfer_summary.dart';
 
 const title = CatalogTitle(
   id: 'series',
@@ -34,7 +35,7 @@ CatalogSource source(String id) => CatalogSource(
 void main() {
   for (final dark in [true, false]) {
     testWidgets(
-      'TV places focus on Watch or Watched inside a stable row dark=$dark',
+      'TV focuses the full row or Watched without a separate play button dark=$dark',
       (tester) async {
         await tester.binding.setSurfaceSize(const Size(960, 540));
         addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -85,8 +86,6 @@ void main() {
         final eye = find.byKey(const ValueKey('remote-watched-fixture-a'));
         tester.widget<OutlinedButton>(row).focusNode!.requestFocus();
         await tester.pumpAndSettle();
-        final play = find.byKey(const ValueKey('source-play-fixture-a'));
-        final pill = tester.getRect(play);
         final accent = BorderSide(color: theme.colorScheme.primary, width: 3);
         final neutral = BorderSide(color: theme.colorScheme.outlineVariant);
         BorderSide buttonBorder(Finder button) => tester
@@ -94,69 +93,35 @@ void main() {
             .style!
             .side!
             .resolve({WidgetState.focused})!;
-        BorderSide watchBorder() =>
-            ((tester.widget<Container>(play).decoration as BoxDecoration).border
-                    as Border)
-                .top;
-        double watchOpacity() => tester
-            .widget<AnimatedOpacity>(
-              find
-                  .ancestor(of: play, matching: find.byType(AnimatedOpacity))
-                  .first,
-            )
-            .opacity;
         final bounds = tester.getRect(row);
         final eyeBounds = tester.getRect(eye);
-        expect(
-          pill.top - bounds.top,
-          closeTo(bounds.bottom - pill.bottom, .01),
-        );
-        expect(pill.height, closeTo(eyeBounds.height, .01));
-        expect(
-          pill.left - bounds.left,
-          closeTo(bounds.right - eyeBounds.right, .01),
-        );
-        expect(tester.getSize(row).height, lessThanOrEqualTo(60));
+        expect(bounds.contains(eyeBounds.center), isTrue);
+        expect(tester.getSize(row).height, lessThanOrEqualTo(90));
         final center = tester.getCenter(row).dy;
-        for (final item in [
-          'provider',
-          'quality',
-          'size',
-          'duration',
-          'availability',
-        ]) {
-          expect(
-            tester.getCenter(find.byKey(ValueKey('bubble-$item')).first).dy,
-            closeTo(center, 1),
-          );
-        }
+        final quality = find.byKey(const ValueKey('source-quality-fixture-a'));
+        expect(tester.getCenter(quality).dy, closeTo(center, 1));
         expect(
-          tester
-              .getCenter(find.byKey(const ValueKey('source-episode-fixture-a')))
-              .dy,
-          closeTo(center, 1),
+          find.descendant(of: quality, matching: find.text('1080p')),
+          findsOneWidget,
         );
+        final metadata = tester
+            .widget<Text>(find.byKey(const ValueKey('source-info-fixture-a')))
+            .data!;
+        expect(metadata, contains('S01E02'));
+        expect(metadata, contains('1:00:00'));
+        expect(metadata, contains('GB'));
+        expect(find.byType(TransferSummary), findsNWidgets(2));
         expect(tester.getCenter(eye).dy, closeTo(center, 1));
-        expect(find.text('Watch'), findsNWidgets(2));
-        expect(buttonBorder(row), neutral);
+        expect(find.text('Watch'), findsNothing);
+        expect(find.byIcon(Icons.play_arrow_rounded), findsNothing);
+        expect(buttonBorder(row), accent);
         expect(buttonBorder(eye), neutral);
-        expect(watchBorder(), accent);
-        expect(watchOpacity(), 1);
-        expect(
-          tester
-              .widget<OutlinedButton>(row)
-              .style!
-              .backgroundColor
-              ?.resolve({}),
-          isNot(theme.colorScheme.primary),
-        );
         await tester.sendKeyEvent(LogicalKeyboardKey.select);
         expect(plays, 1);
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
         await tester.pumpAndSettle();
         expect(buttonBorder(row), neutral);
         expect(buttonBorder(eye), accent);
-        expect(watchOpacity(), 0);
         expect(tester.getRect(row), bounds);
         expect(
           tester.widget<OutlinedButton>(eye).focusNode!.hasPrimaryFocus,
@@ -188,7 +153,7 @@ void main() {
   testWidgets(
     'TV aligns mixed episode labels and reveals full overflowing text on focus',
     (tester) async {
-      await tester.binding.setSurfaceSize(const Size(960, 540));
+      await tester.binding.setSurfaceSize(const Size(540, 540));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       final remote = RemoteFocus();
       const fullTitle =
@@ -203,6 +168,7 @@ void main() {
               children: [
                 for (final id in ['a', 'b', 'c'])
                   AndroidSourceCard(
+                    title: title,
                     source: CatalogSource(
                       row: SourceRow(
                         id: id,
@@ -230,13 +196,16 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      final badges = find.byKey(const ValueKey('bubble-size'));
-      for (var i = 1; i < 3; i++) {
-        expect(
-          tester.getRect(badges.at(i)).right,
-          tester.getRect(badges.first).right,
-        );
+      double badgeRight(String id) => tester
+          .getRect(find.byKey(ValueKey('source-quality-fixture-$id')))
+          .right;
+      for (final id in ['b', 'c']) {
+        expect(badgeRight(id), badgeRight('a'));
       }
+      final details = tester
+          .widget<Text>(find.byKey(const ValueKey('source-info-fixture-a')))
+          .data!;
+      expect(details, contains(fullEpisode));
       final first = find.byKey(const ValueKey('remote-source-fixture-a'));
       tester.widget<OutlinedButton>(first).focusNode!.requestFocus();
       await tester.pumpAndSettle();
@@ -245,14 +214,14 @@ void main() {
         isTrue,
       );
       expect(
-        find.text('$fullTitle\n$fullEpisode', findRichText: true),
+        find.text('$fullTitle\n$details', findRichText: true),
         findsOneWidget,
       );
       final second = find.byKey(const ValueKey('remote-source-fixture-b'));
       tester.widget<OutlinedButton>(second).focusNode!.requestFocus();
       await tester.pumpAndSettle();
       expect(
-        find.text('$fullTitle\n$fullEpisode', findRichText: true),
+        find.text('$fullTitle\n$details', findRichText: true),
         findsNothing,
       );
       expect(
@@ -280,7 +249,7 @@ void main() {
       expect(find.byTooltip(text), width == 80 ? findsOneWidget : findsNothing);
     }
   });
-  testWidgets('desktop actions overlay stable content through hover and focus', (
+  testWidgets('desktop actions keep stable content through hover and focus', (
     tester,
   ) async {
     final actions = <bool>[];
@@ -302,7 +271,7 @@ void main() {
       await tester.pumpAndSettle();
       final row = find.byKey(const ValueKey('source-fixture-a'));
       final name = find.byKey(const ValueKey('source-name-fixture/a'));
-      final badge = find.byKey(const ValueKey('bubble-provider')).first;
+      final badge = find.byKey(const ValueKey('source-quality-fixture/a'));
       final watch = find.byKey(const ValueKey('source-watch-fixture/a'));
       final download = find.byKey(const ValueKey('source-download-fixture/a'));
       final before = [
@@ -337,7 +306,7 @@ void main() {
         tester.getRect(watch).right,
         lessThan(tester.getRect(download).left),
       );
-      // The left icon stays clickable even while its caption covers the title.
+      // Click the play icon and the adjacent download action.
       await tester.tapAt(tester.getTopLeft(watch) + const Offset(16, 16));
       await tester.pumpAndSettle();
       await mouse.moveTo(tester.getTopLeft(download) + const Offset(16, 16));
@@ -351,14 +320,10 @@ void main() {
         tester.getRect(badge),
         tester.getRect(row),
       ], before);
-      // Hidden pointer actions remain reachable by keyboard.
-      final button = find.descendant(
-        of: watch,
-        matching: find.byType(FilledButton),
-      );
+      // Actions remain reachable by keyboard.
       Focus.of(
         tester.element(
-          find.descendant(of: button, matching: find.byType(InkWell)).first,
+          find.descendant(of: watch, matching: find.byType(Icon)).first,
         ),
       ).requestFocus();
       await tester.pumpAndSettle();

@@ -154,6 +154,7 @@ class CatalogTitle {
     this.poster,
     this.posterFallback,
     this.trailer,
+    this.hasOnlyCamReleases = false,
   });
   final DateTime? premiere;
   final String id, name, description;
@@ -165,6 +166,10 @@ class CatalogTitle {
   final double? rating;
   final Uri? poster, posterFallback;
   final CatalogTrailer? trailer;
+
+  /// The catalogue confirmed camera copies for all its known releases.
+  /// A false value can also mean unknown. More complete source data wins.
+  final bool hasOnlyCamReleases;
   String title(bool english) {
     if (!english && kind == CatalogKind.games) return originalName ?? name;
     return (english ? englishName : null) ?? name;
@@ -195,6 +200,8 @@ class CatalogTitle {
     String? englishGenres,
     String? englishCountry,
     CatalogTrailer? trailer,
+    Uri? poster,
+    bool? hasOnlyCamReleases,
   }) => CatalogTitle(
     id: id,
     kind: kind,
@@ -212,9 +219,10 @@ class CatalogTitle {
     englishCountry: englishCountry ?? this.englishCountry,
     imdbId: imdbId,
     runtimeMinutes: runtimeMinutes ?? this.runtimeMinutes,
-    poster: poster,
+    poster: poster ?? this.poster,
     posterFallback: posterFallback,
     trailer: trailer ?? this.trailer,
+    hasOnlyCamReleases: hasOnlyCamReleases ?? this.hasOnlyCamReleases,
   );
 }
 
@@ -284,6 +292,10 @@ class CatalogSource {
 
 abstract class CatalogRepository {
   String get label => 'Catalogue';
+
+  /// Restore artwork from a stable identity without querying title details
+  /// or saving a provider URL in watch history.
+  Uri? posterFor(CatalogTitle title) => title.poster;
   List<SourceProvider> providers(CatalogTitle title) =>
       SourceProvider.values.take(1).toList();
   void configureProviders(Set<SourceProvider> enabled) {}

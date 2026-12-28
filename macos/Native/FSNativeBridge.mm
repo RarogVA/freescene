@@ -169,6 +169,7 @@ static NSString *FSL(NSString *ru) {
 @property FSProviderView *providerView;
 @property FSWatchedClock *watchedClock;
 @property FSWatchLaunch *watchLaunch;
+@property(copy) void (^historyChanged)(void);
 @property(copy) void (^playbackPauseChanged)(NSString *, BOOL);
 @property(copy) void (^playbackClosed)(NSString *);
 @property(copy) void (^releaseStarted)(NSString *);
@@ -350,8 +351,10 @@ static NSWindow *FSCreatePlayerWindow(void) {
 }
 - (void)open:(NSString *)location title:(NSString *)title task:(NSString *)task userAgent:(NSString *)userAgent referrer:(NSString *)referrer {
     [self.watchedClock sample:NO at:NSProcessInfo.processInfo.systemUptime];
-    if(!(task && [task isEqual:self.taskID]) && !(location.length && [location isEqual:self.location])) { self.watchedClock=nil;self.watchLaunch=nil; }
     [self.watchLaunch sample:NO at:NSProcessInfo.processInfo.systemUptime];
+    [self.watchLaunch flush];
+    self.watchLaunch.resumeChecked=NO;
+    if(!(task && [task isEqual:self.taskID]) && !(location.length && [location isEqual:self.location])) { self.watchedClock=nil;self.watchLaunch=nil; }
     if(self.sourceWillChange)self.sourceWillChange();
     self.loadingTrailer=NO;self.retryMedia=nil;self.mediaUserAgent=userAgent;self.mediaReferrer=referrer;
     self.play.enabled=YES;self.retryButton.enabled=YES;
@@ -537,6 +540,16 @@ static NSWindow *FSCreatePlayerWindow(void) {
     if(playing)[self choosePreferredAudio];
     [self.watchedClock sample:playing && !self.userPaused && !self.seeking at:NSProcessInfo.processInfo.systemUptime];
     [self.watchLaunch sample:playing && !self.userPaused && !self.seeking at:NSProcessInfo.processInfo.systemUptime];
+    if(self.watchLaunch && self.location.length && !self.seeking) {
+        if(state==libvlc_Ended) [self.watchLaunch observePosition:0 duration:0 ended:YES];
+        else if((playing || state==libvlc_Paused) && libvlc_media_player_is_seekable(self.player)) {
+            long long duration=MAX(0,libvlc_media_player_get_length(self.player));
+            long long position=libvlc_media_player_get_time(self.player);
+            long long target=playing ? [self.watchLaunch takeResumeForDuration:duration] : 0;
+            if(target>0 && position<=5000)libvlc_media_player_set_time(self.player,target);
+            else [self.watchLaunch observePosition:position duration:duration ended:NO];
+        }
+    }
     [self.play symbol:self.userPaused ? @"play.fill" : @"pause.fill" label:self.userPaused ? FSL(@"Продолжить") : FSL(@"Пауза")];
     if (playing) self.started=YES;
     if (self.location.length) self.status.stringValue=state==libvlc_Error ? FSL(@"Ошибка воспроизведения или ожидания данных. Повторите попытку.") : state==libvlc_Ended ? FSL(@"Воспроизведение завершено") : state==libvlc_Buffering || state==libvlc_Opening ? FSL(@"Буферизация…") : playing ? @"" : FSL(@"Пауза");
@@ -567,10 +580,14 @@ static NSWindow *FSCreatePlayerWindow(void) {
 - (void)windowDidFailToExitFullScreen:(NSWindow *)window { [self.providerView.fullscreen finishEscape]; }
 - (void)windowWillClose:(NSNotification *)note {
     self.releaseStarted=nil;
+    BOOL tracked=self.watchLaunch!=nil;
+    [self.watchLaunch sample:NO at:NSProcessInfo.processInfo.systemUptime];
+    [self.watchLaunch flush];
     self.watchedClock=nil;self.watchLaunch=nil;
     if(self.sourceWillChange)self.sourceWillChange();
     self.loadingTrailer=NO;self.retryMedia=nil;
     [self endProvider];
+    if(tracked && self.historyChanged)self.historyChanged();
     ++self.requestGeneration;
     [self.video cancelInput];
     NSString *closedTask=self.taskID; self.taskID=nil;
@@ -667,6 +684,10 @@ static FSNativeBridge *bridge;
         self.player=[FSPlayer new];
         __weak FSNativeBridge *weakSelf=self;
         self.player.sourceWillChange=^{[FSProviderHost.adapter cancelTrailers];};
+        self.player.historyChanged=^{
+            FSNativeBridge *s=weakSelf;
+            if(s && !s.closing)[s.channel invokeMethod:@"watchHistoryChanged" arguments:nil];
+        };
         self.player.retryRequested=^(NSString *task) {
             FSNativeBridge *s=weakSelf; if(!s || s.closing) return;
             dispatch_async(s.queue,^{

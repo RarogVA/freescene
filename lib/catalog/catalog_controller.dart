@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import 'catalog_models.dart';
 import 'favorites.dart';
+import 'quality_check.dart';
 import 'source_policy.dart';
 import 'tracker_updates.dart';
 import 'watch_queue.dart';
@@ -51,7 +52,9 @@ class CatalogController extends ChangeNotifier {
 
   CatalogRepository _listingRepository(CatalogKind section) {
     final create = createSearchRepository;
-    if (!globalSearch || create == null) return repository;
+    if ((_section != null && !globalSearch) || create == null) {
+      return repository;
+    }
     return _searchRepositories.putIfAbsent(section, () {
       final result = create();
       if (_enabledProviders case final enabled?) {
@@ -114,7 +117,47 @@ class CatalogController extends ChangeNotifier {
   bool favoritesOnly = false, queueOnly = false;
   bool get localCollectionOnly => favoritesOnly || queueOnly;
   FavoritesController? get _collection => queueOnly ? queue : favorites;
-  CatalogKind kind = CatalogKind.movies;
+  CatalogKind? _section;
+  CatalogKind get kind => _section ?? CatalogKind.movies;
+  CatalogKind? get typeFilter =>
+      _section == CatalogKind.games ? null : _section;
+
+  Future<void> toggleType(CatalogKind type, {String? search}) => browse(
+    kind: type,
+    allTypes: type == _section,
+    search: kind == CatalogKind.games || type == CatalogKind.games
+        ? ''
+        : search,
+  );
+
+  // A full inspection supersedes the initial catalogue hint, even when it
+  // finds a good copy. Do not retain source rows, URLs or incomplete warnings.
+  final _warnings = <(CatalogKind, String), WarningKind?>{};
+  WarningKind? warningFor(CatalogTitle title) {
+    if (title.kind == CatalogKind.games) return null;
+    final id = (title.kind, title.id);
+    if (_warnings.containsKey(id)) return _warnings[id];
+    return title.hasOnlyCamReleases ? WarningKind.camera : null;
+  }
+
+  void _updateWarning() {
+    final title = selected;
+    if (title == null ||
+        title.kind == CatalogKind.games ||
+        detailsLoading ||
+        sourcesLoading) {
+      return;
+    }
+    final id = (title.kind, title.id);
+    _warnings.remove(id);
+    _warnings[id] = lowLabel(
+      sources,
+      title,
+      complete: !moreSources && sourcesError == null && detailsError == null,
+    );
+    if (_warnings.length > 500) _warnings.remove(_warnings.keys.first);
+  }
+
   CatalogFilter _sectionFilter = const CatalogFilter(),
       _searchFilter = const CatalogFilter();
   bool get globalSearch => search.isNotEmpty && !localCollectionOnly;
@@ -127,7 +170,7 @@ class CatalogController extends ChangeNotifier {
   final _failures = <CatalogKind, Object>{};
   int get listingGeneration => _generation;
   String listingError(bool english) {
-    if (!globalSearch || _failures.isEmpty) {
+    if (_section != null || _failures.isEmpty) {
       return english
           ? 'Could not load catalogue.'
           : 'Не удалось загрузить каталог.';
@@ -170,6 +213,7 @@ class CatalogController extends ChangeNotifier {
     bool? searchGames,
   }) async {
     _searchGames = searchGames ?? _searchGames;
+    _warnings.clear();
     _enabledProviders = enabled;
     for (final session in [repository, ..._searchRepositories.values]) {
       session.configureProviders(enabled);
@@ -177,7 +221,7 @@ class CatalogController extends ChangeNotifier {
     updates?.configure(enabled);
     if (!searchIncludesGames &&
         (kind == CatalogKind.games || selected?.kind == CatalogKind.games)) {
-      await browse(kind: kind == CatalogKind.games ? CatalogKind.movies : kind);
+      await browse(allTypes: kind == CatalogKind.games);
     } else if (selected case final title?) {
       _refreshListingOnBack = globalSearch;
       await open(title);
@@ -202,7 +246,8 @@ class CatalogController extends ChangeNotifier {
     items = (_collection?.titles ?? <CatalogTitle>[])
         .where(
           (title) =>
-              (query.isNotEmpty || title.kind == kind) &&
+              (_section == null || title.kind == _section) &&
+              (title.kind != CatalogKind.games || searchIncludesGames) &&
               filter.includesCountry(title.country) &&
               normalized(
                 '${title.name} ${title.englishName ?? ''} ${title.year ?? ''}',
@@ -356,7 +401,7 @@ class CatalogController extends ChangeNotifier {
         }
       }
     }
-    if (globalSearch && filter.sort != CatalogSort.popularity) {
+    if (_section == null && filter.sort != CatalogSort.popularity) {
       merged.sort((a, b) {
         final order = switch (filter.sort) {
           CatalogSort.rating => (b.rating ?? -1).compareTo(a.rating ?? -1),
@@ -377,16 +422,34 @@ class CatalogController extends ChangeNotifier {
 
   Future<void> browse({
     CatalogKind? kind,
+    bool allTypes = false,
     String? search,
     CatalogFilter? filter,
     bool? favoritesOnly,
     bool? queueOnly,
   }) async {
     _refreshListingOnBack = false;
-    final nextKind = kind ?? this.kind;
+    final nextKind = allTypes ? null : kind ?? _section;
     final wasGlobal = globalSearch;
-    if (nextKind != this.kind) _sectionFilter = const CatalogFilter();
-    this.kind = nextKind;
+    if (nextKind != _section) {
+      final current = _sectionFilter;
+      if (_section == CatalogKind.games || nextKind == CatalogKind.games) {
+        _sectionFilter = const CatalogFilter();
+      } else if (current.ended != null) {
+        _sectionFilter = CatalogFilter(
+          year: current.year,
+          yearTo: current.yearTo,
+          minRating: current.minRating,
+          maxRating: current.maxRating,
+          sort: current.sort,
+          genre: current.genre,
+          country: current.country,
+          countryIds: current.countryIds,
+          highQualityOnly: current.highQualityOnly,
+        );
+      }
+    }
+    _section = nextKind;
     this.search = search?.trim() ?? this.search;
     if (queueOnly == true) {
       this.queueOnly = true;
@@ -426,16 +489,16 @@ class CatalogController extends ChangeNotifier {
     _nextByKind.clear();
     _totalsByKind.clear();
     _failures.clear();
-    if (globalSearch) {
-      for (final section in [
-        CatalogKind.series,
-        CatalogKind.movies,
-        if (searchIncludesGames) CatalogKind.games,
-      ]) {
+    if (!localCollectionOnly) {
+      if (_section case final section?) {
         _nextByKind[section] = 0;
+      } else {
+        _nextByKind[globalSearch ? CatalogKind.series : CatalogKind.movies] = 0;
+        _nextByKind[globalSearch ? CatalogKind.movies : CatalogKind.series] = 0;
+        if (globalSearch && searchIncludesGames) {
+          _nextByKind[CatalogKind.games] = 0;
+        }
       }
-    } else if (!localCollectionOnly) {
-      _nextByKind[this.kind] = 0;
     }
     hasMore = false;
     _changed();
@@ -472,7 +535,7 @@ class CatalogController extends ChangeNotifier {
     detailsLoading = false;
     detailsError = null;
     return browse(
-      kind: CatalogKind.movies,
+      allTypes: true,
       search: '',
       filter: const CatalogFilter(),
       favoritesOnly: false,
@@ -559,6 +622,7 @@ class CatalogController extends ChangeNotifier {
           if (!_disposed && generation == _detailsGeneration) {
             _earlyPages.clear();
             detailsLoading = false;
+            _updateWarning();
             _changed();
             if (_english && selected != null) {
               unawaited(_localizeDetails(selected!, generation));
@@ -632,6 +696,7 @@ class CatalogController extends ChangeNotifier {
     } finally {
       if (!_disposed && generation == _detailsGeneration) {
         state.loading = false;
+        _updateWarning();
         _changed();
       }
     }

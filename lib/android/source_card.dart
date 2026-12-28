@@ -10,7 +10,7 @@ import '../catalog/cached_poster.dart';
 import '../catalog/poster_cache.dart';
 import '../catalog/source_format.dart';
 import 'remote_focus.dart';
-import '../widgets/catalog_style.dart';
+import '../catalog/transfer_summary.dart';
 
 /// Source metadata and remote/touch actions share one card boundary.
 class AndroidSourceCard extends StatelessWidget {
@@ -27,12 +27,13 @@ class AndroidSourceCard extends StatelessWidget {
     this.updateLabel,
     this.updateTooltip,
     this.onUpdate,
+    this.previouslyPlayed = false,
     super.key,
   });
   final CatalogSource source;
   final CatalogTitle? title;
   final RemoteFocus focus;
-  final bool english, series;
+  final bool english, series, previouslyPlayed;
   final VoidCallback? onPlay, onDownload;
   final PosterDiskCache? posterCache;
   final int previewDecodeWidth;
@@ -87,9 +88,13 @@ class AndroidSourceCard extends StatelessWidget {
                 children: [
                   const Icon(AppIcons.trackerUpdate, size: 18),
                   const SizedBox(width: 6),
-                  Text(
-                    updateLabel!,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  Flexible(
+                    child: Text(
+                      updateLabel!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
                   ),
                 ],
               ),
@@ -128,131 +133,141 @@ class AndroidSourceCard extends StatelessWidget {
       ),
     );
     if (focus.enabled) {
+      final quality = sourceQuality(source);
+      final subtitle = sourceDetails(source, title, english);
+      final id = '${row.provider.name}-${row.id}';
       return OverflowTooltip(
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: hasUpdate
-                ? Color.alphaBlend(
-                    const Color(0x22703b1b),
-                    colors.surfaceContainer,
-                  )
-                : colors.surfaceContainer,
-            borderRadius: BorderRadius.circular(24),
-            border: hasUpdate
-                ? Border.all(color: const Color(0x66ffc18a))
-                : null,
+        child: RemoteButton(
+          key: ValueKey('source-card-$id'),
+          id: 'source-$id',
+          focus: focus,
+          onPressed: onPlay,
+          radius: 16,
+          selected: hasUpdate,
+          selectedBackground: Color.alphaBlend(
+            const Color(0x22703b1b),
+            colors.surfaceContainerLow,
           ),
-          child: RemoteButton(
-            key: ValueKey('source-card-${row.provider.name}-${row.id}'),
-            id: 'source-${row.provider.name}-${row.id}',
-            focus: focus,
-            onPressed: onPlay,
-            radius: 24,
-            alignment: Alignment.centerLeft,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-            focusIndicatorBuilder: (context, focused) => Positioned(
-              left: 0,
-              top: 0,
-              bottom: 0,
-              child: IgnorePointer(
-                child: ExcludeSemantics(
-                  child: AnimatedOpacity(
-                    opacity: focused ? 1 : 0,
-                    duration: motionDuration(context, 180),
-                    child: TweenAnimationBuilder<double>(
-                      tween: Tween(end: focused ? 1 : 0),
-                      duration: motionDuration(context, 220),
-                      curve: Curves.easeOutCubic,
-                      builder: (context, value, child) => ClipRect(
-                        child: Align(
-                          widthFactor: value,
-                          alignment: Alignment.centerLeft,
-                          child: child,
-                        ),
-                      ),
-                      child: Container(
-                        key: ValueKey(
-                          'source-play-${row.provider.name}-${row.id}',
-                        ),
-                        height: double.infinity,
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        decoration: BoxDecoration(
-                          color: colors.surfaceContainerHigh,
-                          borderRadius: BorderRadius.circular(24),
-                          border: Border.all(
-                            color: focused
-                                ? colors.primary
-                                : colors.outlineVariant,
-                            width: 3,
+          selectedForeground: colors.onSurface,
+          alignment: Alignment.centerLeft,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final compact = box.maxWidth < 700;
+              final large = MediaQuery.textScalerOf(context).scale(14) > 17;
+              return Row(
+                children: [
+                  Container(
+                    key: ValueKey('source-quality-$id'),
+                    width: compact ? 58 : 70,
+                    height: 42,
+                    padding: const EdgeInsets.symmetric(horizontal: 5),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: colors.surfaceContainerHigh,
+                      border: Border.all(color: colors.outlineVariant),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: quality.isEmpty
+                        ? Icon(
+                            Icons.video_library_outlined,
+                            size: 20,
+                            color: colors.onSurfaceVariant,
+                          )
+                        : FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              quality,
+                              style: const TextStyle(
+                                fontFamily: 'Play',
+                                fontWeight: FontWeight.w700,
+                                fontSize: 15,
+                              ),
+                            ),
                           ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
+                  ),
+                  SizedBox(width: compact ? 10 : 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
                           children: [
-                            Icon(
-                              Icons.play_arrow_rounded,
-                              size: 20,
-                              color: colors.primary,
+                            Flexible(
+                              child: TruncatedText(
+                                sourceCaption(source, english),
+                                style: const TextStyle(
+                                  fontFamily: 'Play',
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 18,
+                                ),
+                              ),
                             ),
-                            const SizedBox(width: 8),
-                            Text(
-                              tr('Смотреть', 'Watch'),
-                              style: TextStyle(color: colors.onSurface),
-                            ),
+                            if (previouslyPlayed) ...[
+                              const SizedBox(width: 8),
+                              Icon(
+                                Icons.check_rounded,
+                                color: colors.primary,
+                                size: 16,
+                                semanticLabel: compact || large
+                                    ? tr('Вы смотрели', 'Previously played')
+                                    : null,
+                              ),
+                              if (!compact && !large) ...[
+                                const SizedBox(width: 4),
+                                Text(
+                                  tr('Вы смотрели', 'Previously played'),
+                                  style: TextStyle(
+                                    color: colors.primary,
+                                    fontFamily: 'Play',
+                                    fontSize: 13,
+                                  ),
+                                ),
+                              ],
+                            ],
                           ],
                         ),
-                      ),
+                        if (subtitle.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          TruncatedText(
+                            subtitle,
+                            textKey: ValueKey('source-info-$id'),
+                            tooltipOrder: 1,
+                            style: TextStyle(
+                              fontFamily: 'Play',
+                              fontSize: 15,
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                   ),
-                ),
-              ),
-            ),
-            child: LayoutBuilder(
-              builder: (context, box) => Row(
-                children: [
-                  Expanded(
-                    child: TruncatedText(
-                      row.title,
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxWidth:
-                          box.maxWidth * (updateButton == null ? .55 : .45),
-                    ),
-                    child: SourceMetadata(
-                      source: source,
-                      english: english,
-                      singleLine: true,
-                      scrollable: false,
-                    ),
-                  ),
-                  if (series) ...[
-                    const SizedBox(width: 12),
+                  if (row.isTorrent) ...[
+                    const SizedBox(width: 10),
                     SizedBox(
-                      width: box.maxWidth * .16,
-                      child: TruncatedText(
-                        sourceEpisodeDisplay(source) == '—'
-                            ? ''
-                            : sourceEpisodeDisplay(source),
-                        tooltipOrder: 1,
-                        textKey: ValueKey(
-                          'source-episode-${row.provider.name}-${row.id}',
-                        ),
+                      width: (box.maxWidth * (updateButton == null ? .29 : .23))
+                          .clamp(100.0, large ? 280.0 : 205.0),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: TransferSummary(row, english: english),
                       ),
                     ),
                   ],
                   if (updateButton != null) ...[
                     const SizedBox(width: 8),
-                    updateButton,
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: box.maxWidth * .24),
+                      child: updateButton,
+                    ),
                   ],
                   const SizedBox(width: 8),
                   watchedButton,
                 ],
-              ),
-            ),
+              );
+            },
           ),
         ),
       );

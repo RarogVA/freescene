@@ -203,7 +203,9 @@ void main() {
         catalogRepository: repo,
       ),
     );
-    repo.requests.single.finish(['initial']);
+    for (final section in repo.requests) {
+      section.finish(['initial']);
+    }
     await tester.pumpAndSettle();
     final field = find.byKey(const ValueKey('catalog-search'));
     await tester.enterText(field, 'Ведьмак');
@@ -227,7 +229,7 @@ void main() {
     requests[CatalogKind.games]!.finish(['1']);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('title-games-1')), findsOneWidget);
-    expect(repo.requests.length, 4); // Initial browse and one per search kind.
+    expect(repo.requests.length, 5); // Initial browse and one per search kind.
   });
 
   test(
@@ -287,7 +289,7 @@ void main() {
       );
       repo.requests.single.finish(['initial']);
       await start;
-      final search = controller.browse(search: ' left ');
+      final search = controller.browse(search: ' left ', allTypes: true);
       final pending = repo.requests.skip(1).toList();
       expect(pending.every((r) => r.query == 'left'), isTrue);
       expect(controller.filter.genre, isNull);
@@ -298,7 +300,7 @@ void main() {
       expect(controller.loading, isTrue);
       await controller.loadMore();
       expect(repo.requests.length, 4);
-      final cleared = controller.browse(search: ' ');
+      final cleared = controller.browse(search: ' ', kind: CatalogKind.series);
       repo.requests.last.finish(['restored']);
       await cleared;
       for (final request in pending.skip(1)) {
@@ -329,6 +331,11 @@ void main() {
       await controller.browse(favoritesOnly: true, search: 'ведьмак');
       expect(controller.items, hasLength(2));
       await controller.browse(search: '');
+      expect(
+        controller.items.map((t) => t.kind),
+        unorderedEquals([CatalogKind.movies, CatalogKind.series]),
+      );
+      await controller.toggleType(CatalogKind.movies);
       expect(controller.items.single.kind, CatalogKind.movies);
       expect(repo.requests, isEmpty);
     },

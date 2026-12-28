@@ -7,7 +7,7 @@ import 'package:freescene/app.dart';
 import 'package:freescene/android/android_app.dart';
 import 'package:freescene/android/android_runtime.dart';
 import 'package:freescene/catalog/catalog_tile.dart';
-import 'package:freescene/catalog/catalog_kind_switch.dart';
+import 'package:freescene/catalog/catalog_page.dart';
 import 'package:freescene/catalog/catalog_models.dart';
 import 'package:freescene/catalog/favorites.dart';
 import 'package:freescene/catalog/title_context_menu.dart';
@@ -61,21 +61,21 @@ void main() {
         await tester.pumpAndSettle();
         await changeSetting('provider-demo');
         expect(games, findsNothing);
-        final selected = tester.widget<CatalogKindSwitch>(
-          find.byType(CatalogKindSwitch),
-        );
-        expect(selected.value, CatalogKind.movies);
+        void expectHome() {
+          final catalog = tester
+              .widget<CatalogPageView>(find.byType(CatalogPageView))
+              .controller;
+          expect(catalog.typeFilter, isNull);
+          expect(catalog.kind, isNot(CatalogKind.games));
+        }
+
+        expectHome();
         await changeSetting('provider-demo');
         await tester.tap(games);
         await tester.pumpAndSettle();
         await changeSetting('settings-hide-games-true');
         expect(games, findsNothing);
-        expect(
-          tester
-              .widget<CatalogKindSwitch>(find.byType(CatalogKindSwitch))
-              .value,
-          CatalogKind.movies,
-        );
+        expectHome();
         expect(Preferences.fromJson(saved!.toJson()).hideGamesButton, isTrue);
         await changeSetting('provider-demo');
         await changeSetting('provider-demo');

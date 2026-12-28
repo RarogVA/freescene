@@ -1,7 +1,7 @@
 import '../widgets/app_icons.dart';
-import '../widgets/mobile_catalog_search.dart';
+import '../widgets/resume_panel.dart';
 import '../widgets/catalog_style.dart';
-import '../navigation/catalog_section_swipe.dart';
+import '../catalog/provider_filter.dart';
 import '../widgets/release_changelog.dart';
 import '../history/watch_history.dart';
 import '../history/watch_history_page.dart';
@@ -25,7 +25,7 @@ import '../catalog/title_context_menu.dart';
 import '../catalog/source_seasons.dart';
 import '../catalog/source_results.dart';
 import '../catalog/catalog_filter_dialog.dart';
-import '../catalog/cached_poster.dart';
+import 'mobile_search_field.dart';
 import '../catalog/favorites.dart';
 import '../catalog/poster_cache.dart';
 import '../domain/provider_display.dart';
@@ -195,6 +195,7 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
   late final watched = WatchedController(AndroidRuntime.channel)..refresh();
 
   final navigator = GlobalKey<NavigatorState>();
+  final scaffold = GlobalKey<ScaffoldState>();
   String? sourceBackTarget;
   late final remote = RemoteFocus(
     enabled: widget.runtime.tv,
@@ -206,33 +207,29 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
     remote,
     horizontalGroups: const [
       [
-        'kind-movies',
-        'kind-series',
-        'favorites',
-        'queue',
         'search',
+        'clear-search',
         'voice',
         'filter',
         'refresh',
-        'clear-search',
+        'favorites',
+        'queue',
       ],
+      ['resume-title', 'resume', 'resume-dismiss'],
+      ['detail-back', 'favorite-title', 'queue-title'],
+      ['detail-resume', 'trailer', 'detail-description', 'provider-filter'],
+      ['source-season', 'source-episode', 'source-search', 'source-clear'],
+    ],
+    verticalGroups: const [
       [
-        'detail-back',
-        'source-search',
-        'source-clear',
-        'source-season',
-        'source-episode',
+        'about-brand',
+        'home',
         'kind-movies',
         'kind-series',
-        'favorite-title',
-        'queue-title',
+        'history',
+        'settings',
       ],
     ],
-    verticalGroups: widget.runtime.tv
-        ? const [
-            ['home', 'history', 'settings', 'about-brand'],
-          ]
-        : const [],
   );
   late final favorites = widget.favorites ?? FavoritesController();
   late final queue = widget.queue ?? QueueController();
@@ -256,12 +253,12 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
   final hiddenSourceProviders = <SourceProvider>{};
   String sourceQuery = '';
   int? sourceSeason, sourceEpisode;
-  bool get tvDetails => widget.runtime.tv && catalog.selected != null;
   late final darkTheme = androidTheme(dark: true, tv: widget.runtime.tv);
   late final lightTheme = androidTheme(dark: false, tv: widget.runtime.tv);
   bool modal = false, playing = false, backBusy = false;
   int playbackEpoch = 0;
   TrailerResolver? trailerClient;
+  var _gridStorage = PageStorageBucket();
   final gridScroll = ScrollController();
   final sourcesScroll = ScrollController();
   final _sourceFilters = GlobalKey();
@@ -281,6 +278,8 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
       });
     }
     catalog.addListener(_changed);
+    watchHistory.addListener(_historyChanged);
+    unawaited(watchHistory.refresh());
     gridScroll.addListener(loadNearEnd);
     sourcesScroll.addListener(scheduleSourceLoad);
     unawaited(catalog.browse());
@@ -368,6 +367,10 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
     }
   }
 
+  void _historyChanged() {
+    if (mounted && screen == 'catalog') setState(() {});
+  }
+
   void _changed() {
     if (!mounted) return;
     setState(() {});
@@ -383,7 +386,7 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       watched.refresh();
       unawaited(widget.updates?.refresh(force: false));
-      if (screen == 'history') watchHistory.refresh();
+      unawaited(watchHistory.refresh());
     }
     if (state == AppLifecycleState.resumed && !modal) {
       remote.restore(remote.last);
@@ -399,6 +402,7 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
     if (widget.updates != null) {
       AndroidRuntime.channel.setMethodCallHandler(null);
     }
+    watchHistory.removeListener(_historyChanged);
     watchHistory.dispose();
     watched.dispose();
     ++playbackEpoch;
@@ -446,46 +450,55 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
           ),
   );
 
-  Future<void> browse({
-    CatalogKind? kind,
-    bool? saved,
-    bool? queued,
-    String? search,
-  }) async {
+  Future<void> browse({bool? saved, bool? queued, String? search}) async {
     cancelPlayback();
-    if (screen != 'catalog') setState(() => screen = 'catalog');
-    final target = kind == null ? remote.last : 'kind-${kind.name}';
-    final current = FocusManager.instance.primaryFocus;
-    if (current is! RemoteFocusNode || current.id != target) {
-      remote.restore(target);
+    final target = remote.last;
+    if (saved != null ||
+        queued != null ||
+        search != null ||
+        screen != 'catalog') {
+      setState(() {
+        screen = 'catalog';
+        _gridStorage = PageStorageBucket();
+      });
     }
     final request = catalog.browse(
-      kind: kind,
       favoritesOnly: saved,
       queueOnly: queued,
       search: search,
-      filter: kind != null || saved != null || queued != null
-          ? const CatalogFilter()
-          : null,
+      filter: saved != null || queued != null ? const CatalogFilter() : null,
     );
-    if (mounted && gridScroll.hasClients && gridScroll.offset != 0) {
-      gridScroll.jumpTo(0);
-    }
+    if (gridScroll.hasClients && gridScroll.offset != 0) gridScroll.jumpTo(0);
+    if (target != null) remote.restore(target);
     await request;
+  }
+
+  void toggleType(CatalogKind kind) {
+    cancelPlayback();
+    setState(() {
+      screen = 'catalog';
+      _gridStorage = PageStorageBucket();
+    });
+    unawaited(catalog.toggleType(kind));
+    remote.restore('kind-${kind.name}');
   }
 
   void home() {
     cancelPlayback();
     setState(() {
       screen = 'catalog';
+      // Forget the previous grid even when details have detached it. Back
+      // keeps the bucket and restores the selected tile's scroll position.
+      _gridStorage = PageStorageBucket();
     });
     remote.restore('home');
     unawaited(catalog.resetToHome());
   }
 
-  void open(CatalogTitle title) {
+  void open(CatalogTitle title, {String? returnTo}) {
+    cancelPlayback();
     sourceBackTarget = null;
-    returnTile = 'title-${title.kind.name}-${title.id}';
+    returnTile = returnTo ?? 'title-${title.kind.name}-${title.id}';
     expandedSources.clear();
     hiddenSourceProviders.clear();
     sourceQuery = '';
@@ -557,6 +570,10 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
   }
 
   Future<void> back() async {
+    if (scaffold.currentState?.isDrawerOpen == true) {
+      scaffold.currentState!.closeDrawer();
+      return;
+    }
     if (backBusy || modal || watchHistory.removing) return;
     if (screen == 'history' &&
         historyPage.currentState?.exitSelection() == true) {
@@ -565,7 +582,7 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
     if (widget.runtime.tv && screen == 'catalog' && catalog.selected != null) {
       final node = FocusManager.instance.primaryFocus;
       final id = node is RemoteFocusNode ? node.id : null;
-      final rows = sourceRows;
+      final rows = _sourceResults.rows;
       final inList = rows.any((row) {
         final source = row.source;
         if (source == null) return id == _sourceControl(row);
@@ -587,20 +604,21 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
     }
     sourceBackTarget = null;
     cancelPlayback();
-    if (catalog.selected != null) {
-      catalog.back();
-      remote.restore(returnTile);
-      return;
-    }
     if (screen != 'catalog') {
       final from = screen;
       setState(() => screen = 'catalog');
       remote.restore(from);
       return;
     }
+    if (catalog.selected != null) {
+      catalog.back();
+      remote.restore(returnTile);
+      return;
+    }
     if (catalog.localCollectionOnly ||
         catalog.search.isNotEmpty ||
-        catalog.kind != CatalogKind.movies) {
+        catalog.filter.active ||
+        catalog.typeFilter != null) {
       home();
       return;
     }
@@ -715,11 +733,16 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
     if (mounted) remote.restore(id, fallback: 'detail-back');
   }
 
-  Widget _sourceCard(CatalogTitle title, CatalogSource source) {
+  Widget _sourceCard(
+    CatalogTitle title,
+    CatalogSource source,
+    WatchEntry? entry,
+  ) {
     final english = preferences.english;
     final updates = widget.updates;
     final events = updates?.pendingEvents(title, source) ?? const <String>{};
     return AndroidSourceCard(
+      previouslyPlayed: entry?.matchesSource(source) ?? false,
       source: source,
       title: title,
       posterCache: widget.posterCache,
@@ -768,19 +791,48 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> resume(WatchEntry entry) async {
+    final selected = catalog.selected;
+    try {
+      await playHistory(entry);
+    } catch (_) {
+      if (!mounted ||
+          screen != 'catalog' ||
+          catalog.selected?.id != selected?.id ||
+          catalog.selected?.kind != selected?.kind) {
+        return;
+      }
+      await message(
+        tr(
+          'Не удалось продолжить просмотр. Выберите другой источник.',
+          'Could not resume playback. Choose a different source.',
+        ),
+      );
+    }
+  }
+
   Future<void> playHistory(WatchEntry entry) async {
-    if (entry.data['sourceType'] == 'torrent') {
-      await AndroidRuntime.channel.invokeMethod('torrentHistoryPlay', {
-        ...entry.watchedIdentity,
-        'owner': entry.id,
-        'series':
-            entry.data['catalogKind'] == 'series' || entry.episode != null,
-        'playerDark': preferences.appearance == AppAppearance.dark,
-      });
-    } else {
-      final match = await resolveHistorySource(entry, widget.repository);
-      if (!mounted || screen != 'history') return;
-      await play(match.source, historyTitle: match.title, replay: entry);
+    if (playing) return;
+    final epoch = ++playbackEpoch;
+    setState(() => playing = true);
+    try {
+      if (entry.data['sourceType'] == 'torrent') {
+        await AndroidRuntime.channel.invokeMethod('torrentHistoryPlay', {
+          ...entry.watchedIdentity,
+          'owner': entry.id,
+          'series':
+              entry.data['catalogKind'] == 'series' || entry.episode != null,
+          'playerDark': preferences.appearance == AppAppearance.dark,
+        });
+      } else {
+        final match = await resolveHistorySource(entry, widget.repository);
+        if (!mounted || epoch != playbackEpoch) return;
+        // The regular player now owns cancellation and the busy state.
+        playing = false;
+        await play(match.source, historyTitle: match.title, replay: entry);
+      }
+    } finally {
+      if (mounted && epoch == playbackEpoch) setState(() => playing = false);
     }
   }
 
@@ -1044,9 +1096,8 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
               },
               child: Scaffold(
                 resizeToAvoidBottomInset: widget.runtime.tv,
-                bottomNavigationBar: widget.runtime.tv
-                    ? null
-                    : _mobileNavigation(),
+                key: scaffold,
+                drawer: widget.runtime.tv ? null : _mobileDrawer(),
                 body: SafeArea(
                   top: !widget.runtime.tv,
                   bottom: !widget.runtime.tv,
@@ -1073,6 +1124,9 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
                                     : screen == 'history'
                                     ? WatchHistoryPage(
                                         key: historyPage,
+                                        menuButton: widget.runtime.tv
+                                            ? null
+                                            : _menuButton(),
                                         mobile: !widget.runtime.tv,
                                         controller: watchHistory,
                                         english: preferences.english,
@@ -1088,26 +1142,15 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
                                       )
                                     : screen == 'downloads'
                                     ? AndroidDownloads(
+                                        menuButton: _menuButton(),
                                         focus: remote,
                                         back: () => unawaited(back()),
                                         english: preferences.english,
                                       )
                                     : catalog.selected == null
-                                    ? CatalogSectionSwipe(
-                                        key: const ValueKey(
-                                          'catalog-section-swipe',
-                                        ),
-                                        value: catalog.kind,
-                                        kinds: const [
-                                          CatalogKind.movies,
-                                          CatalogKind.series,
-                                        ],
-                                        onChanged:
-                                            widget.runtime.tv ||
-                                                catalog.search.isNotEmpty
-                                            ? null
-                                            : (kind) =>
-                                                  unawaited(browse(kind: kind)),
+                                    ? PageStorage(
+                                        key: ObjectKey(_gridStorage),
+                                        bucket: _gridStorage,
                                         child: _catalog(),
                                       )
                                     : _details(),
@@ -1129,78 +1172,19 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
 
   void history() {
     cancelPlayback();
-    catalog.back();
     setState(() => screen = 'history');
     unawaited(watchHistory.refresh());
     remote.restore('history-back');
   }
 
-  Future<void> lists() async {
-    modal = true;
-    final current = screen == 'history'
-        ? 'history'
-        : screen == 'catalog'
-        ? (catalog.favoritesOnly
-              ? 'favorites'
-              : catalog.queueOnly
-              ? 'queue'
-              : '')
-        : '';
-    try {
-      final choice = await showModalBottomSheet<String>(
-        context: navigator.currentContext!,
-        showDragHandle: true,
-        isScrollControlled: true,
-        builder: (context) => SafeArea(
-          child: ListView(
-            shrinkWrap: true,
-            padding: EdgeInsets.zero,
-            children: [
-              for (final item in [
-                (
-                  'favorites',
-                  Icons.favorite_border,
-                  tr('Избранное', 'Favorites'),
-                ),
-                ('queue', Icons.playlist_play, tr('Очередь', 'Queue')),
-                ('history', Icons.history, tr('История', 'History')),
-              ])
-                ListTile(
-                  key: ValueKey('lists-${item.$1}'),
-                  leading: Icon(item.$2),
-                  title: Text(item.$3),
-                  trailing: current == item.$1 ? const Icon(Icons.check) : null,
-                  onTap: () => Navigator.pop(context, item.$1),
-                ),
-            ],
-          ),
-        ),
-      );
-      if (!mounted || choice == null) return;
-      if (choice == 'history') {
-        history();
-      } else {
-        await browse(
-          saved: choice == 'favorites',
-          queued: choice == 'queue',
-          search: '',
-        );
-      }
-    } finally {
-      modal = false;
-    }
-  }
-
   void downloads() {
     cancelPlayback();
-    catalog.back();
     setState(() => screen = 'downloads');
     remote.restore('downloads-back');
   }
 
   void settings() {
     cancelPlayback();
-    catalog.back();
     setState(() => screen = 'settings');
     remote.restore('settings-back');
   }
@@ -1209,191 +1193,306 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
     builder: (context) {
       final colors = Theme.of(context).colorScheme;
       final compact = preferences.sidebarCollapsed;
+      final short = MediaQuery.sizeOf(context).height < 620;
+      final large = MediaQuery.textScalerOf(context).scale(14) > 17;
       Widget item(
         String id,
         IconData icon,
         String label,
         VoidCallback action, {
         bool selected = false,
-      }) => Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: RemoteButton(
-          id: id,
-          focus: remote,
-          onPressed: action,
-          flat: true,
-          selected: selected,
-          radius: 22,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-          alignment: Alignment.centerLeft,
-          child: Tooltip(
-            message: label,
-            child: compact
-                ? Center(child: Icon(icon, size: 21))
-                : Row(
-                    children: [
-                      Icon(icon, size: 21),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ],
+      }) => RemoteButton(
+        id: id,
+        focus: remote,
+        onPressed: action,
+        flat: true,
+        selected: selected,
+        radius: 22,
+        padding: EdgeInsets.symmetric(
+          horizontal: 3,
+          vertical: short || compact ? 6 : 12,
+        ),
+        child: Tooltip(
+          message: label,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: short ? 22 : 25),
+              if (!compact) ...[
+                const SizedBox(height: 4),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
+                ),
+              ],
+            ],
           ),
         ),
       );
+      final inCatalog = screen == 'catalog';
       return Container(
         key: const ValueKey('android-tv-sidebar'),
-        width: compact ? 74 : 144,
+        width: compact
+            ? 74
+            : large
+            ? 144
+            : 114,
         margin: const EdgeInsets.fromLTRB(12, 16, 0, 16),
-        padding: const EdgeInsets.all(10),
+        padding: const EdgeInsets.all(7),
         decoration: BoxDecoration(
           color: colors.surfaceContainerLow,
           borderRadius: BorderRadius.circular(28),
           border: Border.all(
-            color: colors.outlineVariant.withValues(alpha: .35),
+            color: colors.outlineVariant.withValues(alpha: .65),
           ),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const SizedBox(height: 8),
-            item(
-              'home',
-              AppIcons.home,
-              tr('Каталог', 'Catalogue'),
-              home,
-              selected: screen == 'catalog',
-            ),
-            item(
-              'history',
-              Icons.history_rounded,
-              tr('История', 'History'),
-              history,
-              selected: screen == 'history',
-            ),
-            const Spacer(),
-            item(
-              'settings',
-              AppIcons.settings,
-              tr('Настройки', 'Settings'),
-              settings,
-              selected: screen == 'settings',
-            ),
-            RemoteButton(
-              id: 'about-brand',
-              focus: remote,
-              flat: true,
-              radius: 22,
-              padding: const EdgeInsets.all(4),
-              onPressed: () => unawaited(about()),
-              child: Tooltip(
-                message: tr('О приложении', 'About'),
-                child: const BrandIcon(size: 38),
+        child: LayoutBuilder(
+          builder: (context, box) => SingleChildScrollView(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: box.maxHeight),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(height: short ? 0 : 10),
+                      RemoteButton(
+                        id: 'about-brand',
+                        focus: remote,
+                        flat: true,
+                        radius: 22,
+                        padding: const EdgeInsets.all(4),
+                        onPressed: () => unawaited(about()),
+                        child: Tooltip(
+                          message: tr('О приложении', 'About'),
+                          child: BrandIcon(size: short || compact ? 38 : 48),
+                        ),
+                      ),
+                      SizedBox(height: short ? 8 : 20),
+                      item(
+                        'home',
+                        AppIcons.home,
+                        tr('Домой', 'Home'),
+                        home,
+                        selected: inCatalog && catalog.typeFilter == null,
+                      ),
+                      const SizedBox(height: 8),
+                      item(
+                        'kind-movies',
+                        Icons.movie_outlined,
+                        tr('Фильмы', 'Films'),
+                        () => toggleType(CatalogKind.movies),
+                        selected:
+                            inCatalog &&
+                            catalog.typeFilter == CatalogKind.movies,
+                      ),
+                      const SizedBox(height: 8),
+                      item(
+                        'kind-series',
+                        Icons.video_library_outlined,
+                        tr('Сериалы', 'Series'),
+                        () => toggleType(CatalogKind.series),
+                        selected:
+                            inCatalog &&
+                            catalog.typeFilter == CatalogKind.series,
+                      ),
+                    ],
+                  ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const SizedBox(height: 8),
+                      item(
+                        'history',
+                        Icons.history_rounded,
+                        tr('История', 'History'),
+                        history,
+                        selected: screen == 'history',
+                      ),
+                      const SizedBox(height: 8),
+                      item(
+                        'settings',
+                        AppIcons.settings,
+                        tr('Настройки', 'Settings'),
+                        settings,
+                        selected: screen == 'settings',
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
-          ],
+          ),
         ),
       );
     },
   );
 
-  Widget _mobileNavigation() => Builder(
-    builder: (context) => Material(
-      color: Theme.of(context).colorScheme.surface,
-      child: SafeArea(
-        top: false,
-        child: Container(
-          key: const ValueKey('android-mobile-navigation'),
-          margin: const EdgeInsets.fromLTRB(8, 2, 8, 6),
-          decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(30),
-            border: Border.all(
-              color: Theme.of(context).colorScheme.outlineVariant,
-            ),
+  Widget _menuButton() => IconButton(
+    key: const ValueKey('remote-menu'),
+    tooltip: tr('Меню', 'Menu'),
+    icon: const Icon(Icons.menu_rounded),
+    onPressed: () {
+      FocusManager.instance.primaryFocus?.unfocus();
+      scaffold.currentState?.openDrawer();
+    },
+  );
+
+  Widget _mobileDrawer() => Builder(
+    builder: (context) {
+      final colors = Theme.of(context).colorScheme;
+      final inCatalog = screen == 'catalog';
+      Widget item(
+        String id,
+        IconData icon,
+        String label,
+        VoidCallback run, {
+        bool active = false,
+      }) => Padding(
+        padding: const EdgeInsets.only(bottom: 4),
+        child: ListTile(
+          key: ValueKey('remote-$id'),
+          selected: active,
+          selectedTileColor: colors.primaryContainer,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(15),
           ),
-          padding: const EdgeInsets.all(4),
-          child: Row(
+          title: Text(
+            label,
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+          leading: Icon(icon),
+          trailing: active && id.startsWith('kind-')
+              ? const Icon(Icons.check_rounded)
+              : null,
+          onTap: () {
+            scaffold.currentState?.closeDrawer();
+            run();
+          },
+        ),
+      );
+      return Drawer(
+        key: const ValueKey('android-mobile-drawer'),
+        width: math.min(324, MediaQuery.sizeOf(context).width * .88),
+        backgroundColor: colors.surfaceContainerLow,
+        child: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.all(14),
             children: [
-              for (final item in [
-                ('home', AppIcons.home, tr('Домой', 'Home'), home),
-                (
-                  'downloads',
-                  AppIcons.download,
-                  tr('Загрузки', 'Downloads'),
-                  downloads,
-                ),
-                (
-                  'settings',
-                  AppIcons.settings,
-                  tr('Настройки', 'Settings'),
-                  settings,
-                ),
-                (
-                  'lists',
-                  Icons.list_alt,
-                  tr('Списки', 'Lists'),
-                  () => unawaited(lists()),
-                ),
-              ])
-                Expanded(
-                  child: RemoteButton(
-                    id: item.$1,
-                    focus: remote,
-                    flat: true,
-                    radius: 22,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 2,
-                      vertical: 8,
-                    ),
-                    selected:
-                        item.$1 ==
-                        (screen == 'history' ||
-                                (screen == 'catalog' &&
-                                    catalog.localCollectionOnly)
-                            ? 'lists'
-                            : screen == 'catalog'
-                            ? 'home'
-                            : screen),
-                    onPressed: item.$4,
-                    child: Tooltip(
-                      message: item.$3,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (item.$1 == 'home')
-                            const BrandIcon(size: 24)
-                          else
-                            Icon(item.$2),
-                          const SizedBox(height: 4),
-                          FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              item.$3,
-                              maxLines: 1,
-                              softWrap: false,
-                              style: const TextStyle(fontSize: 12),
-                            ),
-                          ),
-                        ],
+              Row(
+                children: [
+                  const BrandIcon(size: 32),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'FreeScene',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ),
                   ),
+                  IconButton(
+                    tooltip: tr('Закрыть', 'Close'),
+                    onPressed: () => scaffold.currentState?.closeDrawer(),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              item(
+                'home',
+                AppIcons.home,
+                tr('Домой', 'Home'),
+                home,
+                active:
+                    inCatalog &&
+                    catalog.typeFilter == null &&
+                    !catalog.localCollectionOnly &&
+                    catalog.search.isEmpty,
+              ),
+              item(
+                'kind-movies',
+                Icons.movie_outlined,
+                tr('Фильмы', 'Films'),
+                () => toggleType(CatalogKind.movies),
+                active: inCatalog && catalog.typeFilter == CatalogKind.movies,
+              ),
+              item(
+                'kind-series',
+                Icons.video_library_outlined,
+                tr('Сериалы', 'Series'),
+                () => toggleType(CatalogKind.series),
+                active: inCatalog && catalog.typeFilter == CatalogKind.series,
+              ),
+              const Divider(),
+              item(
+                'favorites',
+                Icons.favorite_border_rounded,
+                tr('Избранное', 'Favorites'),
+                () => unawaited(
+                  browse(
+                    saved: !catalog.favoritesOnly,
+                    queued: false,
+                    search: '',
+                  ),
                 ),
+                active: inCatalog && catalog.favoritesOnly,
+              ),
+              item(
+                'queue',
+                Icons.bookmark_outline_rounded,
+                tr('Очередь', 'Queue'),
+                () => unawaited(
+                  browse(queued: !catalog.queueOnly, saved: false, search: ''),
+                ),
+                active: inCatalog && catalog.queueOnly,
+              ),
+              item(
+                'downloads',
+                AppIcons.download,
+                tr('Загрузки', 'Downloads'),
+                downloads,
+                active: screen == 'downloads',
+              ),
+              item(
+                'history',
+                Icons.history_rounded,
+                tr('История', 'History'),
+                history,
+                active: screen == 'history',
+              ),
+              const Divider(),
+              item(
+                'settings',
+                AppIcons.settings,
+                tr('Настройки', 'Settings'),
+                settings,
+                active: screen == 'settings',
+              ),
+              item(
+                'about-brand',
+                Icons.info_outline,
+                tr('О приложении', 'About'),
+                about,
+              ),
             ],
           ),
         ),
-      ),
-    ),
+      );
+    },
   );
 
   Widget _mobileIcon(
@@ -1417,393 +1516,205 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
     ),
   );
 
-  Widget _mobileToolbar() => Builder(
-    builder: (context) {
-      final title = catalog.selected;
-      final detail = title != null;
-      final query = detail ? sourceQuery : catalog.search;
-      if (!detail) {
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
-          child: MobileCatalogSearch(
-            kindSwitch: _androidKindSwitch(context),
-            query: catalog.search,
-            english: preferences.english,
-            filterActive: catalog.filter.active,
-            onSearch: (value) => unawaited(browse(search: value)),
-            onVoice: () => unawaited(search(voice: true)),
-            onFilter: () => unawaited(filters()),
-            onRefresh: () => unawaited(browse()),
-          ),
-        );
-      }
-
+  Widget _toolbar() {
+    final tv = widget.runtime.tv;
+    final title = catalog.selected;
+    final inset = tv ? 20.0 : 10.0;
+    Widget icon(
+      String id,
+      IconData glyph,
+      String label,
+      VoidCallback action, {
+      bool selected = false,
+    }) => _mobileIcon(id, glyph, label, action, selected: selected, flat: true);
+    if (title != null) {
+      final favorite = favorites.contains(title);
+      final queued = queue.contains(title);
       return Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
-        child: Column(
+        padding: EdgeInsets.fromLTRB(inset, tv ? 10 : 5, inset, tv ? 10 : 5),
+        child: Row(
+          key: const ValueKey('android-catalog-toolbar'),
           children: [
-            Row(
-              children: [
-                _mobileIcon(
-                  detail ? 'detail-back' : 'filter',
-                  detail ? Icons.arrow_back : Icons.filter_alt_outlined,
-                  detail ? tr('Назад', 'Back') : tr('Фильтры', 'Filters'),
-                  () => unawaited(detail ? back() : filters()),
-                  flat: true,
-                  selected: !detail && catalog.filter.active,
+            if (!tv) _menuButton(),
+            icon('detail-back', Icons.arrow_back, tr('Назад', 'Back'), back),
+            Expanded(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  title.kind == CatalogKind.series
+                      ? tr('Сериал', 'Series')
+                      : tr('Фильм', 'Film'),
+                  style: TextStyle(
+                    fontSize: tv ? 18 : 15,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  maxLines: 1,
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: RemoteButton(
-                    id: detail ? 'source-search' : 'search',
-                    focus: remote,
-                    radius: 28,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 12,
-                    ),
-                    onPressed: () =>
-                        unawaited(detail ? searchSources() : search()),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.search),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            query.isEmpty
-                                ? (detail
-                                      ? tr(
-                                          'Поиск по найденному',
-                                          'Search results',
-                                        )
-                                      : tr('Поиск', 'Search'))
-                                : query,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                if (query.isNotEmpty)
-                  _mobileIcon(
-                    detail ? 'source-clear' : 'clear-search',
-                    Icons.close,
-                    tr('Очистить поиск', 'Clear search'),
-                    () {
-                      if (detail) {
-                        setState(() {
-                          sourceQuery = '';
-                        });
-                        resetSourceScroll();
-                      } else {
-                        unawaited(browse(search: ''));
-                      }
-                    },
-                    flat: true,
-                  ),
-                if (!detail) ...[
-                  _mobileIcon(
-                    'voice',
-                    Icons.mic,
-                    tr('Голосовой поиск', 'Voice search'),
-                    () => unawaited(search(voice: true)),
-                    flat: true,
-                  ),
-                  _mobileIcon(
-                    'refresh',
-                    Icons.refresh,
-                    tr('Обновить', 'Refresh'),
-                    () => unawaited(browse()),
-                    flat: true,
-                  ),
-                ],
-              ],
+              ),
             ),
-            const SizedBox(height: 8),
-            if (detail && FavoritesController.eligible(title))
-              Row(
-                children: [
-                  if (title.kind == CatalogKind.series)
-                    Expanded(child: _sourceToolbar(showSearch: false))
-                  else
-                    const Spacer(),
-                  const SizedBox(width: 8),
-                  _mobileIcon(
-                    'favorite-title',
-                    Icons.favorite_border,
-                    tr('В избранное', 'Save'),
-                    () => unawaited(toggle(favorites, title, 'favorite-title')),
-                    selected: favorites.contains(title),
-                  ),
-                  const SizedBox(width: 6),
-                  _mobileIcon(
-                    'queue-title',
-                    Icons.playlist_play,
-                    tr('В очередь', 'Queue'),
-                    () => unawaited(toggle(queue, title, 'queue-title')),
-                    selected: queue.contains(title),
-                  ),
-                ],
-              )
-            else if (!detail)
-              _androidKindSwitch(context),
+            if (!tv)
+              icon(
+                'source-search',
+                Icons.search_rounded,
+                tr('Поиск по найденному', 'Search results'),
+                () => unawaited(searchSources()),
+                selected: sourceQuery.isNotEmpty,
+              ),
+            if (FavoritesController.eligible(title)) ...[
+              icon(
+                'favorite-title',
+                favorite
+                    ? Icons.favorite_rounded
+                    : Icons.favorite_border_rounded,
+                favorite
+                    ? tr('Убрать из избранного', 'Remove from favorites')
+                    : tr('В избранное', 'Add to favorites'),
+                () => unawaited(toggle(favorites, title, 'favorite-title')),
+                selected: favorite,
+              ),
+              icon(
+                'queue-title',
+                queued
+                    ? Icons.bookmark_rounded
+                    : Icons.bookmark_outline_rounded,
+                queued
+                    ? tr('Убрать из очереди', 'Remove from queue')
+                    : tr('В очередь', 'Queue'),
+                () => unawaited(toggle(queue, title, 'queue-title')),
+                selected: queued,
+              ),
+            ],
           ],
-        ),
-      );
-    },
-  );
-
-  Widget _androidKindSwitch(BuildContext context) {
-    if (catalog.search.isNotEmpty) {
-      return SizedBox(
-        width: widget.runtime.tv ? 180 : double.infinity,
-        height: 58,
-        child: Align(
-          alignment: Alignment.centerLeft,
-          child: Text(
-            tr('Результаты поиска', 'Search results'),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-          ),
         ),
       );
     }
-    final colors = Theme.of(context).colorScheme;
-    return PillSurface(
-      key: const ValueKey('android-kind-switch'),
-      child: SizedBox(
-        width: widget.runtime.tv ? 170 : double.infinity,
-        height: 48,
-        child: Stack(
+    if (!tv) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+        child: Row(
           children: [
-            CatalogSelectionThumb(
-              index: catalog.kind == CatalogKind.series ? 1 : 0,
-              count: 2,
-              animate: !widget.runtime.tv,
+            _menuButton(),
+            Expanded(
+              child: MobileSearchField(
+                key: ValueKey(('mobile-search', _gridStorage)),
+                query: catalog.search,
+                english: preferences.english,
+                onSearch: (q) => unawaited(browse(search: q)),
+                onVoice: () => unawaited(search(voice: true)),
+              ),
             ),
-            Row(
-              children: [
-                for (final kind in [CatalogKind.movies, CatalogKind.series])
-                  Expanded(
-                    child: RemoteButton(
-                      id: 'kind-${kind.name}',
-                      focus: remote,
-                      flat: true,
-                      radius: 24,
-                      padding: EdgeInsets.zero,
-                      selected: catalog.kind == kind,
-                      selectedBackground: Colors.transparent,
-                      selectedForeground: colors.surface,
-                      onPressed: () => unawaited(browse(kind: kind)),
-                      child: Text(
-                        kind == CatalogKind.movies
-                            ? tr('Фильмы', 'Films')
-                            : tr('Сериалы', 'Series'),
-                      ),
-                    ),
-                  ),
-              ],
+            IconButton(
+              key: const ValueKey('mobile-search-filter'),
+              tooltip: tr('Фильтры', 'Filters'),
+              isSelected: catalog.filter.active,
+              onPressed: filters,
+              icon: const Icon(Icons.tune_rounded),
+            ),
+            IconButton(
+              key: const ValueKey('mobile-search-refresh'),
+              tooltip: tr('Обновить', 'Refresh'),
+              onPressed: () => unawaited(browse()),
+              icon: const Icon(Icons.refresh_rounded),
             ),
           ],
         ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+      child: Row(
+        key: const ValueKey('android-catalog-toolbar'),
+        children: [
+          Expanded(
+            child: PillSurface(
+              child: Row(
+                children: [
+                  Expanded(
+                    child: RemoteButton(
+                      id: 'search',
+                      focus: remote,
+                      flat: true,
+                      radius: 24,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      onPressed: () => unawaited(search()),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.search_rounded, size: 22),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              catalog.search.isEmpty
+                                  ? tr(
+                                      'Поиск фильмов и сериалов',
+                                      'Search films and series',
+                                    )
+                                  : catalog.search,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (catalog.search.isNotEmpty)
+                    icon(
+                      'clear-search',
+                      Icons.close_rounded,
+                      tr('Очистить', 'Clear'),
+                      () {
+                        unawaited(browse(search: ''));
+                        remote.restore('search');
+                      },
+                    ),
+                  icon(
+                    'voice',
+                    Icons.mic_none_rounded,
+                    tr('Голосовой поиск', 'Voice search'),
+                    () => unawaited(search(voice: true)),
+                  ),
+                  icon(
+                    'filter',
+                    Icons.tune_rounded,
+                    tr('Фильтры', 'Filters'),
+                    filters,
+                    selected: catalog.filter.active,
+                  ),
+                  icon(
+                    'refresh',
+                    Icons.refresh_rounded,
+                    tr('Обновить', 'Refresh'),
+                    () => unawaited(browse()),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          TvCollectionButton(
+            id: 'favorites',
+            icon: Icons.favorite_border_rounded,
+            label: tr('Избранное', 'Favorites'),
+            focus: remote,
+            selected: catalog.favoritesOnly,
+            onPressed: () =>
+                unawaited(browse(saved: !catalog.favoritesOnly, queued: false)),
+          ),
+          const SizedBox(width: 8),
+          TvCollectionButton(
+            id: 'queue',
+            icon: Icons.bookmark_outline_rounded,
+            label: tr('Очередь', 'Queue'),
+            focus: remote,
+            selected: catalog.queueOnly,
+            onPressed: () =>
+                unawaited(browse(queued: !catalog.queueOnly, saved: false)),
+          ),
+        ],
       ),
     );
   }
-
-  Widget _toolbar() => widget.runtime.tv ? _tvToolbar() : _mobileToolbar();
-
-  Widget _tvToolbar() => Builder(
-    builder: (context) {
-      final title = catalog.selected;
-      Widget action(
-        String id,
-        IconData icon,
-        String label,
-        VoidCallback run, {
-        bool selected = false,
-        bool iconOnly = false,
-      }) => RemoteButton(
-        id: id,
-        focus: remote,
-        onPressed: run,
-        selected: selected,
-        flat: true,
-        radius: 24,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        child: Tooltip(
-          message: label,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 21),
-              if (!iconOnly) ...[const SizedBox(width: 8), Text(label)],
-            ],
-          ),
-        ),
-      );
-      if (title != null) {
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
-          child: PillSurface(
-            child: Row(
-              key: const ValueKey('android-catalog-toolbar'),
-              children: [
-                TvBackButton(
-                  id: 'detail-back',
-                  focus: remote,
-                  label: tr('Назад', 'Back'),
-                  onPressed: back,
-                ),
-                const SizedBox(width: 8),
-                Expanded(child: _sourceToolbar()),
-                const SizedBox(width: 8),
-                if (FavoritesController.eligible(title)) ...[
-                  action(
-                    'favorite-title',
-                    AppIcons.heartPlus,
-                    tr('В избранное', 'Save'),
-                    () => unawaited(toggle(favorites, title, 'favorite-title')),
-                    selected: favorites.contains(title),
-                    iconOnly: true,
-                  ),
-                  action(
-                    'queue-title',
-                    Icons.playlist_add_rounded,
-                    tr('В очередь', 'Queue'),
-                    () => unawaited(toggle(queue, title, 'queue-title')),
-                    selected: queue.contains(title),
-                    iconOnly: true,
-                  ),
-                ],
-              ],
-            ),
-          ),
-        );
-      }
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-        child: LayoutBuilder(
-          builder: (context, bounds) {
-            return Row(
-              key: const ValueKey('android-catalog-toolbar'),
-              children: [
-                _androidKindSwitch(context),
-                const SizedBox(width: 8),
-                TvCollectionButton(
-                  id: 'favorites',
-                  icon: Icons.favorite_border_rounded,
-                  label: tr('Избранное', 'Favorites'),
-                  focus: remote,
-                  selected: catalog.favoritesOnly,
-                  onPressed: () => unawaited(
-                    browse(saved: !catalog.favoritesOnly, queued: false),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                TvCollectionButton(
-                  id: 'queue',
-                  icon: Icons.playlist_play_rounded,
-                  label: tr('Очередь', 'Queue'),
-                  focus: remote,
-                  selected: catalog.queueOnly,
-                  onPressed: () => unawaited(
-                    browse(queued: !catalog.queueOnly, saved: false),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: TvSearchPill(
-                    keepOpen: () => modal,
-                    content: (expanded, width) => Row(
-                      children: [
-                        Expanded(
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: SizedBox(
-                              width: expanded ? double.infinity : 48,
-                              child: RemoteButton(
-                                id: 'search',
-                                focus: remote,
-                                flat: true,
-                                radius: 24,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                ),
-                                onPressed: () => unawaited(search()),
-                                child: Tooltip(
-                                  message: tr('Поиск', 'Search'),
-                                  child: Row(
-                                    mainAxisAlignment: MainAxisAlignment.start,
-                                    children: [
-                                      const Icon(
-                                        Icons.search_rounded,
-                                        size: 22,
-                                      ),
-                                      if (expanded && width > 285) ...[
-                                        const SizedBox(width: 6),
-                                        Flexible(
-                                          child: Text(
-                                            catalog.search.isEmpty
-                                                ? tr('Поиск', 'Search')
-                                                : catalog.search,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                        ),
-                                      ],
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        if (expanded) ...[
-                          action(
-                            'voice',
-                            Icons.mic_none_rounded,
-                            tr('Голосовой поиск', 'Voice search'),
-                            () => unawaited(search(voice: true)),
-                            iconOnly: true,
-                          ),
-                          action(
-                            'filter',
-                            Icons.tune_rounded,
-                            tr('Фильтры', 'Filters'),
-                            () => unawaited(filters()),
-                            selected: catalog.filter.active,
-                            iconOnly: true,
-                          ),
-                          action(
-                            'refresh',
-                            Icons.refresh_rounded,
-                            tr('Обновить', 'Refresh'),
-                            () => unawaited(catalog.browse()),
-                            iconOnly: true,
-                          ),
-                          if (catalog.search.isNotEmpty)
-                            action(
-                              'clear-search',
-                              Icons.close_rounded,
-                              tr('Очистить', 'Clear'),
-                              () => unawaited(browse(search: '')),
-                              iconOnly: true,
-                            ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            );
-          },
-        ),
-      );
-    },
-  );
 
   void loadNearEnd() {
     if (!mounted ||
@@ -1819,13 +1730,58 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
     if (gridScroll.position.extentAfter < 300) unawaited(catalog.loadMore());
   }
 
+  Widget? _resumePanel() {
+    final entry = watchHistory.resumeEntry;
+    if (entry == null ||
+        catalog.search.isNotEmpty ||
+        catalog.localCollectionOnly ||
+        catalog.filter.active ||
+        (catalog.typeFilter != null &&
+            entry.data['catalogKind'] != catalog.typeFilter?.name)) {
+      return null;
+    }
+    final title = entry.resolveTitle(
+      catalog.items.followedBy(favorites.titles).followedBy(queue.titles),
+      repository: catalog.repository,
+    );
+    return ResumePanel(
+      entry: entry,
+      title: title,
+      cache: widget.posterCache,
+      remote: remote,
+      tv: widget.runtime.tv,
+      english: preferences.english,
+      onOpen: title == null
+          ? null
+          : () => open(title, returnTo: 'resume-title'),
+      onResume: () => unawaited(resume(entry)),
+      onDismiss: () {
+        watchHistory.dismissResume();
+        remote.restore('search');
+      },
+    );
+  }
+
   Widget _catalog() {
     final collection = catalog.queueOnly ? queue : favorites;
     final listError = catalog.localCollectionOnly && collection.error != null;
     final failed = catalog.error != null || listError;
+    final tv = widget.runtime.tv;
+    final panel = _resumePanel();
+    final heading = catalog.search.isNotEmpty
+        ? tr('Результаты поиска', 'Search results')
+        : catalog.favoritesOnly
+        ? tr('Избранное', 'Favorites')
+        : catalog.queueOnly
+        ? tr('Очередь', 'Queue')
+        : catalog.typeFilter == CatalogKind.movies
+        ? tr('Фильмы', 'Films')
+        : catalog.typeFilter == CatalogKind.series
+        ? tr('Сериалы', 'Series')
+        : tr('Каталог', 'Catalogue');
     return Column(
       children: [
-        if (catalog.loading || catalog.loadingMore)
+        if (catalog.loading || catalog.loadingMore || playing)
           LinearProgressIndicator(value: budget.lite ? 0.5 : null),
         if (failed)
           Padding(
@@ -1872,52 +1828,76 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
             ),
           ),
         Expanded(
-          child: failed && catalog.items.isEmpty
-              ? const SizedBox.shrink()
-              : catalog.items.isEmpty
-              ? Center(
-                  child: Text(
-                    catalog.loading
-                        ? tr('Загрузка…', 'Loading…')
-                        : catalog.localCollectionOnly
-                        ? tr('Список пуст', 'Your list is empty')
-                        : tr('Ничего не найдено', 'Nothing found'),
-                  ),
-                )
-              : LayoutBuilder(
-                  builder: (context, bounds) {
-                    final columns = widget.runtime.tv
-                        ? (bounds.maxWidth / 160).floor().clamp(3, 6)
-                        : math.max(2, (bounds.maxWidth / 180).floor());
-                    final gap = widget.runtime.tv ? 16.0 : 10.0;
-                    final inset = widget.runtime.tv ? 20.0 : 12.0;
-                    final width =
-                        (bounds.maxWidth - inset * 2 - (columns - 1) * gap) /
-                        columns;
-                    final height = widget.runtime.tv
-                        ? (width * 1.5 + posterCaptionHeight(context)) * .8
-                        : width * 1.85;
-                    return GridView.builder(
-                      key: PageStorageKey('android-grid-${catalog.kind.name}'),
-                      controller: gridScroll,
-                      padding: EdgeInsets.all(inset),
-                      scrollCacheExtent: ScrollCacheExtent.pixels(
-                        height * (budget.lite ? .5 : 2),
-                      ),
-                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: columns,
-                        mainAxisSpacing: gap,
-                        crossAxisSpacing: gap,
-                        mainAxisExtent: height,
-                      ),
-                      findChildIndexCallback: catalog.globalSearch
-                          ? searchTileIndex(catalog.items)
-                          : null,
-                      itemCount: catalog.items.length,
-                      itemBuilder: (context, i) => _poster(catalog.items[i]),
-                    );
-                  },
+          child: LayoutBuilder(
+            builder: (context, bounds) {
+              final large = MediaQuery.textScalerOf(context).scale(14) > 17;
+              final gap = tv ? 16.0 : 10.0;
+              final inset = tv ? 20.0 : 14.0;
+              final columns = tv
+                  ? ((bounds.maxWidth - inset * 2) / (large ? 212 : 155))
+                        .floor()
+                        .clamp(3, 6)
+                  : math.max(2, (bounds.maxWidth / 180).floor());
+              final width =
+                  (bounds.maxWidth - inset * 2 - (columns - 1) * gap) / columns;
+              final height = width * 1.45 + posterCaptionHeight(context);
+              return CustomScrollView(
+                key: const PageStorageKey('android-grid'),
+                controller: gridScroll,
+                scrollCacheExtent: ScrollCacheExtent.pixels(
+                  height * (budget.lite ? (tv ? 1 : .5) : 2),
                 ),
+                slivers: [
+                  if (panel != null)
+                    SliverPadding(
+                      padding: EdgeInsets.fromLTRB(inset, 14, inset, 4),
+                      sliver: SliverToBoxAdapter(child: panel),
+                    ),
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(inset, 14, inset, 14),
+                    sliver: SliverToBoxAdapter(
+                      child: Text(
+                        heading,
+                        style: TextStyle(
+                          fontFamily: 'Play',
+                          fontSize: tv ? 23 : 19,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (catalog.items.isEmpty && !failed)
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: Center(
+                        child: Text(
+                          catalog.loading
+                              ? tr('Загрузка…', 'Loading…')
+                              : catalog.localCollectionOnly
+                              ? tr('Список пуст', 'Your list is empty')
+                              : tr('Ничего не найдено', 'Nothing found'),
+                        ),
+                      ),
+                    )
+                  else
+                    SliverPadding(
+                      padding: EdgeInsets.fromLTRB(inset, 0, inset, 20),
+                      sliver: SliverGrid.builder(
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: columns,
+                          mainAxisSpacing: gap,
+                          crossAxisSpacing: gap,
+                          mainAxisExtent: height,
+                        ),
+                        findChildIndexCallback: searchTileIndex(catalog.items),
+                        itemCount: catalog.items.length,
+                        itemBuilder: (context, i) => _poster(catalog.items[i]),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
         ),
       ],
     );
@@ -1933,6 +1913,7 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
     radius: 18,
     padding: EdgeInsets.zero,
     child: PosterCardContent(
+      warning: catalog.warningFor(title),
       title: title,
       english: preferences.english,
       favorite: favorites.contains(title),
@@ -2051,100 +2032,166 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
     resetSourceScroll();
   }
 
-  Widget _sourceToolbar({bool showSearch = true}) => LayoutBuilder(
+  Future<void> filterProviders() async {
+    if (modal) return;
+    final providers = visibleProviders(catalog.providerStates.keys);
+    if (providers.isEmpty) return;
+    modal = true;
+    try {
+      final result = await chooseProviders(
+        navigator.currentContext!,
+        providers,
+        hiddenSourceProviders,
+        english: preferences.english,
+      );
+      if (!mounted || result == null) return;
+      setState(() {
+        hiddenSourceProviders
+          ..clear()
+          ..addAll(result);
+      });
+      resetSourceScroll();
+    } finally {
+      modal = false;
+      if (mounted) {
+        remote.restore('provider-filter', fallback: 'detail-back');
+        scheduleSourceLoad();
+      }
+    }
+  }
+
+  void resetSourceFilters() {
+    setState(() {
+      sourceQuery = '';
+      hiddenSourceProviders.clear();
+      sourceSeason = sourceEpisode = null;
+    });
+    resetSourceScroll();
+    remote.restore('source-search');
+  }
+
+  Widget _sourceToolbar(int count) => LayoutBuilder(
     builder: (context, bounds) {
+      final tv = widget.runtime.tv;
       final series = catalog.selected?.kind == CatalogKind.series;
+      final active =
+          sourceQuery.isNotEmpty ||
+          hiddenSourceProviders.isNotEmpty ||
+          sourceSeason != null ||
+          sourceEpisode != null;
       Widget number(bool season) {
         final value = season ? sourceSeason : sourceEpisode;
         final name = season ? tr('Сезон', 'Season') : tr('Серия', 'Episode');
-        return SizedBox(
-          width: widget.runtime.tv ? 132 : (bounds.maxWidth < 480 ? 92 : 112),
-          child: RemoteButton(
-            id: season ? 'source-season' : 'source-episode',
-            focus: remote,
-            radius: 28,
-            selected: value != null,
-            padding: EdgeInsets.symmetric(
-              horizontal: widget.runtime.tv ? 14 : 8,
-              vertical: 10,
-            ),
-            onPressed: () => unawaited(chooseSourceNumber(season: season)),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    '$name${value == null ? '' : ' $value'}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                const Icon(Icons.arrow_drop_down, size: 20),
-              ],
-            ),
+        return RemoteButton(
+          id: season ? 'source-season' : 'source-episode',
+          focus: remote,
+          radius: 24,
+          selected: value != null,
+          padding: EdgeInsets.symmetric(horizontal: tv ? 13 : 10, vertical: 8),
+          onPressed: () => unawaited(chooseSourceNumber(season: season)),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(child: Text('$name${value == null ? '' : ' $value'}')),
+              const Icon(Icons.keyboard_arrow_down_rounded, size: 18),
+            ],
           ),
         );
       }
 
-      return Row(
+      final heading = Row(
         children: [
-          if (showSearch)
-            Expanded(
-              child: RemoteButton(
-                id: 'source-search',
-                focus: remote,
-                radius: 28,
-                alignment: Alignment.centerLeft,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 10,
-                ),
-                onPressed: () => unawaited(searchSources()),
-                child: Row(
-                  children: [
-                    const Icon(Icons.search),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        sourceQuery.isEmpty
-                            ? tr('Поиск по найденному', 'Search results')
-                            : sourceQuery,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
+          Flexible(
+            child: Text(
+              tr('Варианты просмотра', 'Ways to watch'),
+              style: TextStyle(
+                fontFamily: 'Play',
+                fontWeight: FontWeight.w700,
+                fontSize: tv ? 21 : 18,
               ),
             ),
-          if (showSearch && sourceQuery.isNotEmpty) ...[
-            const SizedBox(width: 6),
-            RemoteButton(
-              id: 'source-clear',
-              focus: remote,
-              radius: 28,
-              padding: const EdgeInsets.all(10),
-              onPressed: () {
-                setState(() {
-                  sourceQuery = '';
-                });
-                resetSourceScroll();
-                remote.restore('source-search');
-              },
-              child: const Icon(Icons.close),
+          ),
+          const SizedBox(width: 9),
+          Text(
+            '$count',
+            style: TextStyle(
+              fontSize: tv ? 20 : 17,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
             ),
+          ),
+        ],
+      );
+      final buttons = <Widget>[
+        if (series) ...[number(true), number(false)],
+        if (tv && sourceQuery.isEmpty)
+          _mobileIcon(
+            'source-search',
+            Icons.search_rounded,
+            tr('Поиск по найденному', 'Search results'),
+            searchSources,
+          ),
+        if (sourceQuery.isNotEmpty)
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: math.min(215, bounds.maxWidth),
+            ),
+            child: RemoteButton(
+              id: tv ? 'source-search' : 'source-query',
+              focus: remote,
+              selected: true,
+              radius: 24,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              onPressed: searchSources,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.search_rounded, size: 20),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      sourceQuery,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        if (active)
+          _mobileIcon(
+            'source-clear',
+            Icons.filter_alt_off_rounded,
+            tr('Сбросить фильтры', 'Reset filters'),
+            resetSourceFilters,
+          ),
+      ];
+      final large = MediaQuery.textScalerOf(context).scale(14) > 17;
+      if (tv && (!large || bounds.maxWidth >= 970)) {
+        return Row(
+          children: [
+            Expanded(child: heading),
+            for (final control in buttons) ...[
+              const SizedBox(width: 8),
+              control,
+            ],
           ],
-          if (series) ...[
-            if (showSearch) const SizedBox(width: 6),
-            if (showSearch) number(true) else Expanded(child: number(true)),
-            const SizedBox(width: 6),
-            if (showSearch) number(false) else Expanded(child: number(false)),
+        );
+      }
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          heading,
+          if (buttons.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Wrap(spacing: 6, runSpacing: 6, children: buttons),
           ],
         ],
       );
     },
   );
 
-  List<SourceResultRow> get sourceRows => sourceResults(
+  SourceResults get _sourceResults => sourceResults(
     catalog.sources,
     title: catalog.selected,
     query: sourceQuery,
@@ -2153,7 +2200,7 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
     episode: sourceEpisode,
     updates: widget.updates,
     expanded: expandedSources,
-  ).rows;
+  );
 
   String _sourceControl(SourceResultRow row) {
     final source = row.source;
@@ -2162,13 +2209,17 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
         : 'source-${source.row.provider.name}-${source.row.id}';
   }
 
-  Widget _sourceRow(CatalogTitle title, SourceResultRow row) {
+  Widget _sourceRow(
+    CatalogTitle title,
+    SourceResultRow row,
+    WatchEntry? entry,
+  ) {
     final source = row.source;
     return Padding(
       key: ValueKey(row.key),
       padding: const EdgeInsets.only(bottom: 8),
       child: source != null
-          ? _sourceCard(title, source)
+          ? _sourceCard(title, source, entry)
           : button(_sourceControl(row), row.label(preferences.english), () {
               setState(() {
                 if (!expandedSources.add(row.key)) {
@@ -2236,130 +2287,45 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
 
   Widget _details() {
     final title = catalog.selected!;
-    final rows = sourceRows;
+    final result = _sourceResults;
+    final rows = result.rows;
+    final entry = watchHistory.resumeFor(title);
     // Keep focused controls attached to their source when another provider
     // returns or a group of alternatives is expanded.
     final indices = {
       for (var i = 0; i < rows.length; i++) ValueKey(rows[i].key): i,
     };
+    final intro = CatalogIntro(
+      key: ValueKey('hero-${title.kind.name}-${title.id}'),
+      title: title,
+      english: preferences.english,
+      entry: entry,
+      onResume: entry == null ? null : () => unawaited(resume(entry)),
+      onTrailer: title.trailer == null
+          ? null
+          : () => unawaited(watchTrailer(title)),
+      onProviders: catalog.providerStates.keys.any((p) => !providerIsHidden(p))
+          ? filterProviders
+          : null,
+      filtered: hiddenSourceProviders.isNotEmpty,
+      qualityBadge: qualityBadge(
+        catalog.warningFor(title),
+        preferences.english,
+      ),
+      cache: widget.posterCache,
+      remote: remote,
+      tv: widget.runtime.tv,
+    );
     final header = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (widget.runtime.tv)
-          TvEntrance(
-            key: ValueKey('hero-${title.kind.name}-${title.id}'),
-            child: TvDetailHero(
-              title: title,
-              english: preferences.english,
-              cache: widget.posterCache,
-              focus: remote,
-              trailer: title.trailer == null
-                  ? null
-                  : button(
-                      'trailer',
-                      tr('Трейлер', 'Trailer'),
-                      () => unawaited(watchTrailer(title)),
-                      icon: Icons.play_circle_outline_rounded,
-                    ),
-            ),
-          )
-        else
-          LayoutBuilder(
-            builder: (context, bounds) {
-              final description = Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title.title(preferences.english),
-                    style: const TextStyle(
-                      fontSize: 28,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    [
-                      if (title.year != null) '${title.year}',
-                      if (title.rating != null)
-                        '★ ${title.rating!.toStringAsFixed(1)}',
-                      ?title.genreLabel(preferences.english),
-                    ].join(' · '),
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    title.synopsis(preferences.english).isEmpty &&
-                            preferences.english
-                        ? 'No English description available'
-                        : title.synopsis(preferences.english),
-                  ),
-                  if (title.trailer != null) ...[
-                    const SizedBox(height: 12),
-                    button(
-                      'trailer',
-                      tr('Трейлер', 'Trailer'),
-                      () => unawaited(watchTrailer(title)),
-                      icon: Icons.movie_outlined,
-                    ),
-                  ],
-                ],
-              );
-              if (title.poster == null || bounds.maxWidth < 480) {
-                return description;
-              }
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(
-                    width: 150,
-                    height: 225,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(14),
-                      child: CachedPoster(
-                        uri: title.poster!,
-                        fallback: title.posterFallback,
-                        cache: widget.posterCache,
-                        decodeWidth: budget.posterWidth,
-                        placeholder: const Icon(Icons.movie_outlined),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 24),
-                  Expanded(child: description),
-                ],
-              );
-            },
-          ),
-        const SizedBox(height: 20),
-        if (widget.runtime.tv) ...[
-          Text(
-            tr('Варианты просмотра', 'Ways to watch'),
-            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
-          ),
-          const SizedBox(height: 12),
-        ],
-        Wrap(
+        if (widget.runtime.tv) TvEntrance(child: intro) else intro,
+        SizedBox(height: widget.runtime.tv ? 10 : 16),
+        KeyedSubtree(
           key: _sourceFilters,
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final provider in catalog.providerStates.keys)
-              if (!providerIsHidden(provider))
-                button(
-                  'source-provider-${provider.name}',
-                  providerDisplayLabel(provider),
-                  () {
-                    setState(() {
-                      if (!hiddenSourceProviders.add(provider)) {
-                        hiddenSourceProviders.remove(provider);
-                      }
-                    });
-                    scheduleSourceLoad();
-                  },
-                  selected: !hiddenSourceProviders.contains(provider),
-                ),
-          ],
+          child: _sourceToolbar(result.uniqueCount),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         if (rows.isEmpty && !catalog.sourcesLoading)
           Text(
             tr(
@@ -2391,9 +2357,7 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
                     remote.last == 'more-${entry.key.name}') {
                   final row = rows.lastOrNull;
                   remote.restore(
-                    row == null
-                        ? 'source-provider-${entry.key.name}'
-                        : _sourceControl(row),
+                    row == null ? 'provider-filter' : _sourceControl(row),
                     fallback: 'detail-back',
                   );
                 }
@@ -2415,7 +2379,7 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
             ),
             slivers: [
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                padding: const EdgeInsets.symmetric(horizontal: 16),
                 sliver: SliverToBoxAdapter(child: header),
               ),
               SliverPadding(
@@ -2423,7 +2387,7 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
                 sliver: SliverList.builder(
                   itemCount: rows.length,
                   findChildIndexCallback: (key) => indices[key],
-                  itemBuilder: (_, i) => _sourceRow(title, rows[i]),
+                  itemBuilder: (_, i) => _sourceRow(title, rows[i], entry),
                 ),
               ),
               SliverPadding(
@@ -2443,6 +2407,7 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
         padding: const EdgeInsets.all(16),
         child: Row(
           children: [
+            if (!widget.runtime.tv) _menuButton(),
             if (widget.runtime.tv)
               TvBackButton(
                 id: 'settings-back',
@@ -2451,11 +2416,12 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
                 onPressed: back,
               )
             else
-              button(
+              _mobileIcon(
                 'settings-back',
+                Icons.arrow_back,
                 tr('Назад', 'Back'),
-                () => unawaited(back()),
-                icon: Icons.arrow_back,
+                back,
+                flat: true,
               ),
             const SizedBox(width: 16),
             Expanded(

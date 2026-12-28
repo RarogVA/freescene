@@ -101,15 +101,26 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(repo.calls, 1);
+        expect(repo.calls, 2);
         expect(find.text('Ничего не найдено'), findsNothing);
         final retry = find.text('Повторить');
         expect(retry.hitTestable(), findsOneWidget);
         await tester.tap(retry);
         await tester.pumpAndSettle();
-        expect(repo.calls, 2);
+        expect(repo.calls, 3);
         expect(retry, findsNothing);
-        expect(find.text('Демонстрация 1'), findsOneWidget);
+        // The successful section stays visible while the failed one is retried.
+        expect(
+          find.byKey(const ValueKey('remote-title-series-demo:series:1')),
+          findsOneWidget,
+        );
+        final grid = find.byKey(const PageStorageKey('android-grid'));
+        final recovered = find.byKey(
+          const ValueKey('remote-title-movies-demo:movies:1'),
+        );
+        await tester.dragUntilVisible(recovered, grid, const Offset(0, -200));
+        await tester.pumpAndSettle();
+        expect(recovered, findsOneWidget);
       },
     );
   }

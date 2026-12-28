@@ -60,7 +60,8 @@ open class WebPlayerActivity : Activity() {
         metadata.put("webPlayer", playerIndex)
         if (index >= 0) { metadata.put("webEpisodeIndex", index); metadata.put("subtitle", episodes[index].first); metadata.remove("episode"); metadata.remove("season") }
         val base = WatchHistory.key(metadata, intent.getStringExtra("watchedSource"))
-        WatchHistory(this).record("$base:episode:$index:${episodes.getOrNull(index)?.first.orEmpty()}", metadata).also { if (it) TorrentEngine.syncWatchHistory(this) }
+        WatchHistory(this).record("$base:episode:$index:${episodes.getOrNull(index)?.first.orEmpty()}", metadata,
+            playbackKey = PlaybackHistory.webKey(provider, source)).also { if (it) TorrentEngine.syncWatchHistory(this) }
     }
     private val watchedClock = WatchedClock { WatchedHistory(this).set(intent.getStringExtra("watchedSource"), intent.getStringExtra("watchedTitle"), true) }
     private val history by lazy { PlaybackHistory(this) }

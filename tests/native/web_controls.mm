@@ -15,12 +15,19 @@ int main(int argc,char **argv) { @autoreleasepool {
     NSWindow *window=[[NSWindow alloc] initWithContentRect:NSMakeRect(100,100,1100,700) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];
     window.title=@"FreeScene — Web player verification";
     FSProviderView *view=[[FSProviderView alloc] initWithURL:[NSURL URLWithString:address] frame:window.contentView.bounds player:0 episodes:@[] context:context];
+    assert(NSProcessInfo.processInfo.environment[@"FREESCENE_DATA"]);
+    NSString *key=[NSURL URLWithString:address].lastPathComponent;
+    NSDictionary *metadata=@{@"title":@"Fixture",@"sourceType":@"provider",@"webPlayer":@0};
+    assert(FSWatchRecord(key,metadata,1000));
+    assert(FSWatchSaveProgress(key,1000,15000,180000));
+    view.watchLaunch=[FSWatchLaunch new];[view.watchLaunch select:key metadata:metadata];
     view.watchedClock=[FSWatchedClock new];view.watchedClock.source=address;view.watchedClock.title=@"fixture-film";
     view.providerName=@"Fixture provider";[window.contentView addSubview:view];[window makeKeyAndOrderFront:nil];
     [view requestPlayback];
     assert(until(^BOOL{return view.lastPlaybackReport>0 && [view.playbackState[@"duration"] doubleValue]>170;}));
     assert(view.playButton.enabled && view.position.enabled);
     assert(until(^BOOL{return [view.playbackState[@"playing"] boolValue];}));
+    assert(until(^BOOL{return [view.playbackState[@"position"] doubleValue]>=15;},3));
     assert(!view.pendingPlayback);
     // The panel must leave during playback, including when the video lives
     // inside a same-origin or dynamically written iframe.
@@ -66,5 +73,8 @@ int main(int argc,char **argv) { @autoreleasepool {
         }
     }
     [view stop];assert(!view.web && !view.playbackTimer);[window orderOut:nil];
+    FSWatchLaunch *next=[FSWatchLaunch new];[next select:key metadata:metadata];
+    long long resumed=[next takeResumeForDuration:180000];
+    assert(resumed>=79000 && resumed<88000);
     puts("WebKit controls: playback, iframe videos, overlay idle panel, seek, pause, volume, provider fallback, label, responsive native layout and teardown passed");
 }return 0;}

@@ -15,7 +15,7 @@ class CatalogSectionSwipe extends StatefulWidget {
     required this.child,
     super.key,
   });
-  final CatalogKind value;
+  final CatalogKind? value;
   final List<CatalogKind> kinds;
   final ValueChanged<CatalogKind>? onChanged;
   final Widget child;
@@ -62,7 +62,15 @@ class _CatalogSectionSwipeState extends State<CatalogSectionSwipe> {
 
   void move(int direction) {
     if (direction != -1 && direction != 1) return;
-    final index = widget.kinds.indexOf(widget.value) + direction;
+    // Home precedes the two type filters. Going back from the first
+    // filter toggles it off without losing a collection or its query.
+    final current = widget.value;
+    final index =
+        (current == null ? -1 : widget.kinds.indexOf(current)) + direction;
+    if (index == -1 && current != null) {
+      widget.onChanged?.call(current);
+      return;
+    }
     if (index >= 0 && index < widget.kinds.length) {
       widget.onChanged?.call(widget.kinds[index]);
     }

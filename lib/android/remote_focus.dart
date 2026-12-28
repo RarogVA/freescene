@@ -223,28 +223,38 @@ class RemoteTraversalPolicy extends FocusTraversalPolicy {
         aligned: overlaps(node.rect, horizontal),
       ));
     }
-    // The fixed toolbar can line up with the first provider even though the
-    // synopsis is between them. Visit the preceding row of content first.
-    if (direction == TraversalDirection.up &&
-        id != null &&
-        id.startsWith('source-provider-')) {
-      final contentAbove = candidates.where((entry) {
-        final node = entry.node;
-        return node is RemoteFocusNode &&
-            (node.id == 'trailer' ||
-                node.id == 'detail-description' ||
-                node.id.startsWith('source-provider-'));
+    // A full-width video row and its nested actions overlap the same
+    // controls. Down from a filter enters the video, not its watched toggle.
+    const filters = {
+      'source-search',
+      'source-clear',
+      'source-season',
+      'source-episode',
+    };
+    const hero = {
+      'detail-resume',
+      'trailer',
+      'detail-description',
+      'provider-filter',
+    };
+    bool row(String id) => id.startsWith('source-') && !filters.contains(id);
+    if (!horizontal && id != null) {
+      final adjacent = candidates.where((item) {
+        final node = item.node;
+        if (node is! RemoteFocusNode) return false;
+        if (filters.contains(id)) {
+          return sign > 0 ? row(node.id) : hero.contains(node.id);
+        }
+        if (hero.contains(id) && sign > 0) return filters.contains(node.id);
+        if (row(id)) {
+          return row(node.id) || sign < 0 && filters.contains(node.id);
+        }
+        return false;
       }).toList();
-      if (contentAbove.isNotEmpty) {
+      if (adjacent.isNotEmpty) {
         candidates
           ..clear()
-          ..addAll(contentAbove);
-      } else {
-        final scroll = Scrollable.maybeOf(currentNode.context!)?.position;
-        if (scroll != null && scroll.pixels > scroll.minScrollExtent + 1) {
-          scroll.jumpTo(scroll.minScrollExtent);
-          return true;
-        }
+          ..addAll(adjacent);
       }
     }
     // A poster row/column never wraps diagonally to the next row/column.
@@ -466,7 +476,9 @@ class _RemoteButtonState extends State<RemoteButton> {
             : colors.onSurface,
         side: BorderSide(
           color: highlightButton
-              ? colors.primary
+              ? (widget.selectedBackground == colors.primary
+                    ? colors.onSurface
+                    : colors.primary)
               : widget.flat || widget.tile
               ? Colors.transparent
               : colors.outlineVariant,

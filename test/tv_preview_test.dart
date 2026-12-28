@@ -7,7 +7,7 @@ import 'package:freescene/android/android_app.dart';
 import 'package:freescene/android/android_runtime.dart';
 import 'package:freescene/android/android_updates.dart';
 import 'package:freescene/android/remote_focus.dart';
-import 'package:freescene/android/tv_widgets.dart';
+import 'package:freescene/widgets/resume_panel.dart';
 import 'package:freescene/catalog/catalog_models.dart';
 import 'package:freescene/catalog/catalog_controller.dart';
 import 'package:freescene/providers/demo.dart';
@@ -182,7 +182,7 @@ void main() {
       final favorite = control('favorites'), queue = control('queue');
       final closed = tester.getSize(favorite).width;
       expect(closed, tester.getSize(queue).width);
-      expect(closed, closeTo(tester.getSize(control('search')).width, 1));
+      expect(tester.getSize(control('search')).width, greaterThan(closed));
       focusNode(tester, 'favorites').requestFocus();
       await tester.pump();
       await tester.pump();
@@ -202,16 +202,19 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.select);
       await tester.pumpAndSettle();
       expect(find.text('Список пуст'), findsOneWidget);
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
       await tester.pumpAndSettle();
       expect(tester.getSize(queue).width, closed);
-      expect(FocusManager.instance.primaryFocus, focusNode(tester, 'search'));
+      expect(
+        FocusManager.instance.primaryFocus,
+        focusNode(tester, 'favorites'),
+      );
       expect(tester.takeException(), isNull);
     },
   );
 
   testWidgets(
-    'search reverses on focus changes without rebuilding the poster grid',
+    'search remains visible and focus changes do not rebuild the poster grid',
     (tester) async {
       await launch(tester);
       final poster = find.byWidgetPredicate(
@@ -225,12 +228,12 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 70));
       final halfway = tester.getTopLeft(search).dx;
-      expect(halfway, lessThan(closedX));
+      expect(halfway, closeTo(closedX, .1));
       expect(identical(tester.widget(poster), initialPoster), isTrue);
       focusNode(tester, 'kind-movies').requestFocus();
       await tester.pumpAndSettle();
       expect(tester.getTopLeft(search).dx, closeTo(closedX, .1));
-      expect(control('filter'), findsNothing);
+      expect(control('filter').hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -239,24 +242,23 @@ void main() {
     'TV film and series selection updates on the first frame with animations enabled',
     (tester) async {
       await launch(tester, preferences: Preferences(tvAnimations: true));
-      final controlGroup = find.byType(CatalogSelectionThumb);
-      final thumb = find.descendant(
-        of: controlGroup,
-        matching: find.byType(DecoratedBox),
-      );
-      expect(
-        find.descendant(of: controlGroup, matching: find.byType(AnimatedSlide)),
-        findsNothing,
-      );
+      expect(find.byType(CatalogSelectionThumb), findsNothing);
+      bool active(String id) => tester
+          .widget<RemoteButton>(
+            find.byWidgetPredicate((w) => w is RemoteButton && w.id == id),
+          )
+          .selected;
+      expect(active('home'), isTrue);
+      expect(active('kind-movies'), isFalse);
+      expect(active('kind-series'), isFalse);
       for (final id in ['kind-series', 'kind-movies']) {
-        focusNode(tester, id).requestFocus();
-        await tester.pumpAndSettle();
-        await tester.sendKeyEvent(LogicalKeyboardKey.select);
-        await tester.pump();
-        expect(
-          tester.getCenter(thumb).dx,
-          closeTo(tester.getCenter(control(id)).dx, .1),
-        );
+        await activate(tester, id);
+        expect(active('home'), isFalse);
+        expect(active(id), isTrue);
+        expect(FocusManager.instance.primaryFocus, focusNode(tester, id));
+        await activate(tester, id);
+        expect(active(id), isFalse);
+        expect(active('home'), isTrue);
       }
     },
   );
@@ -277,7 +279,7 @@ void main() {
 
   for (final withTrailer in [false, true]) {
     testWidgets(
-      'Up from the first provider reaches the bordered hero actions, trailer=$withTrailer',
+      'Up from source search reaches the provider filter and hero actions, trailer=$withTrailer',
       (tester) async {
         await launch(tester, withTrailer: withTrailer);
         await activate(tester, 'title-movies-0');
@@ -290,20 +292,41 @@ void main() {
           expect(tester.getRect(desc).left, greaterThan(trailer.right));
           expect(tester.getRect(desc).center.dy, closeTo(trailer.center.dy, 1));
         }
-        focusNode(tester, 'source-provider-demo').requestFocus();
+        final provider = control('provider-filter');
+        expect(
+          tester.getRect(provider).left,
+          greaterThan(tester.getRect(desc).right),
+        );
+        focusNode(tester, 'source-search').requestFocus();
         await tester.pumpAndSettle();
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
         await tester.pumpAndSettle();
         expect(
           FocusManager.instance.primaryFocus,
-          focusNode(tester, withTrailer ? 'trailer' : 'detail-description'),
+          focusNode(tester, 'provider-filter'),
+        );
+        for (final id in ['source-search', 'source-demo-video']) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await tester.pumpAndSettle();
+          expect(FocusManager.instance.primaryFocus, focusNode(tester, id));
+        }
+        for (final id in ['source-search', 'provider-filter']) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+          await tester.pumpAndSettle();
+          expect(FocusManager.instance.primaryFocus, focusNode(tester, id));
+        }
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+        await tester.pumpAndSettle();
+        expect(
+          FocusManager.instance.primaryFocus,
+          focusNode(tester, 'detail-description'),
         );
         if (withTrailer) {
-          await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
           await tester.pumpAndSettle();
           expect(
             FocusManager.instance.primaryFocus,
-            focusNode(tester, 'detail-description'),
+            focusNode(tester, 'trailer'),
           );
         }
       },
@@ -321,23 +344,27 @@ void main() {
         var plays = 0;
         await launch(tester, size: size, play: (_) async => plays++);
         expect(tester.takeException(), isNull);
-        focusNode(tester, 'kind-movies').requestFocus();
+        focusNode(tester, 'home').requestFocus();
         await tester.pumpAndSettle();
         for (final id in [
+          'kind-movies',
           'kind-series',
-          'favorites',
-          'queue',
-          'search',
-          'voice',
-          'filter',
-          'refresh',
+          'history',
+          'settings',
         ]) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await tester.pumpAndSettle();
+          expect(FocusManager.instance.primaryFocus, focusNode(tester, id));
+        }
+        focusNode(tester, 'search').requestFocus();
+        await tester.pumpAndSettle();
+        for (final id in ['voice', 'filter', 'refresh', 'favorites', 'queue']) {
           await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
           await tester.pumpAndSettle();
           expect(FocusManager.instance.primaryFocus, focusNode(tester, id));
         }
         await activate(tester, 'title-movies-0');
-        expect(find.byType(TvDetailHero), findsOneWidget);
+        expect(find.byType(CatalogIntro), findsOneWidget);
         expect(control('detail-description'), findsOneWidget);
         await activate(tester, 'detail-description');
         expect(find.text('Свернуть'), findsOneWidget);
@@ -350,7 +377,7 @@ void main() {
         );
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pumpAndSettle();
-        expect(find.byType(TvDetailHero), findsOneWidget);
+        expect(find.byType(CatalogIntro), findsOneWidget);
         expect(
           FocusManager.instance.primaryFocus,
           focusNode(tester, 'source-demo-video'),
@@ -374,6 +401,7 @@ void main() {
       final catalog = CatalogController(repo);
       addTearDown(catalog.dispose);
       await catalog.browse(
+        kind: CatalogKind.movies,
         filter: const CatalogFilter(
           year: 2020,
           country: CatalogFilter.outsideFourCountries,
@@ -673,6 +701,7 @@ void main() {
     }
 
     await checkReachability('home');
+    await activate(tester, 'home');
     await activate(tester, 'title-movies-0');
     await checkReachability('detail-back');
     expect(tester.takeException(), isNull);

@@ -4,6 +4,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../history/watch_history.dart';
+import '../widgets/resume_panel.dart';
+import 'provider_filter.dart';
+import 'transfer_summary.dart';
 import 'catalog_controller.dart';
 import 'catalog_models.dart';
 import 'catalog_tile.dart';
@@ -22,7 +26,6 @@ import 'source_results.dart';
 import 'watched.dart';
 import 'tracker_updates.dart';
 import 'truncated_text.dart';
-import 'source_format.dart';
 export 'source_format.dart' show catalogBytes, sourceEpisodeDisplay;
 import '../widgets/source_action_overlay.dart';
 
@@ -61,7 +64,8 @@ class CatalogPageView extends StatelessWidget {
   const CatalogPageView({
     required this.controller,
     required this.english,
-    this.kindSwitch,
+    this.history,
+    this.onResume,
     this.kinds = CatalogKind.values,
     this.onKindChanged,
     this.searchControls,
@@ -73,7 +77,8 @@ class CatalogPageView extends StatelessWidget {
   });
   final CatalogController controller;
   final bool english;
-  final Widget? kindSwitch;
+  final WatchHistoryController? history;
+  final Future<void> Function(WatchEntry)? onResume;
   final List<CatalogKind> kinds;
   final ValueChanged<CatalogKind>? onKindChanged;
   final Widget Function(Widget refresh)? searchControls;
@@ -84,7 +89,7 @@ class CatalogPageView extends StatelessWidget {
   String tr(String ru, String en) => english ? en : ru;
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-    animation: controller,
+    animation: Listenable.merge([controller, history]),
     builder: (context, _) => _ListingSession(
       generation: controller.listingGeneration,
       child: controller.selected == null
@@ -159,27 +164,28 @@ class CatalogPageView extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(width: 16),
-        Expanded(child: search),
+        if (controller.selected case final title?
+            when FavoritesController.eligible(title))
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: _titleActions(title),
+            ),
+          ),
+        if (controller.selected?.kind == CatalogKind.games)
+          Expanded(flex: 4, child: search),
       ],
     ),
   );
 
   Widget _titleActions(CatalogTitle title) => Padding(
-    padding: const EdgeInsets.only(top: 16),
+    padding: EdgeInsets.zero,
     child: Wrap(
       key: const ValueKey('catalog-title-actions'),
       spacing: 16,
       runSpacing: 12,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        if (title.kind != CatalogKind.games && title.trailer != null)
-          DesktopActionButton(
-            key: const ValueKey('catalog-trailer'),
-            onPressed: onTrailer == null ? null : () => onTrailer!(title),
-            icon: Icons.movie_outlined,
-            label: tr('Трейлер', 'Trailer'),
-          ),
         if (controller.favorites case final favorites?
             when FavoritesController.eligible(title))
           FavoriteButton(
@@ -249,103 +255,95 @@ class CatalogPageView extends StatelessWidget {
           ? collection?.restore()
           : controller.browse(),
     );
+    final games = controller.kind == CatalogKind.games;
+    final colors = Theme.of(context).colorScheme;
+    final label = games
+        ? tr('Игры', 'Games')
+        : controller.favoritesOnly
+        ? tr('Избранное', 'Favorites')
+        : controller.queueOnly
+        ? tr('Очередь', 'Queue')
+        : controller.search.isNotEmpty
+        ? tr('Результаты', 'Results')
+        : controller.typeFilter == CatalogKind.movies
+        ? tr('Фильмы', 'Films')
+        : controller.typeFilter == CatalogKind.series
+        ? tr('Сериалы', 'Series')
+        : tr('Каталог', 'Catalogue');
+    final search = searchControls?.call(refresh) ?? refresh;
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
       child: LayoutBuilder(
         builder: (context, bounds) {
-          final narrow = bounds.maxWidth < 900;
-          // Reserve the segment width: captions grow right without moving it.
-          final switchWidth = narrow
-              ? (bounds.maxWidth - 320).clamp(130.0, 360.0)
-              : (bounds.maxWidth * .42).clamp(300.0, 520.0);
-          final collectionWidth =
-              ((bounds.maxWidth - switchWidth - (narrow ? 16 : 288)) / 2).clamp(
-                44.0,
-                170.0,
-              );
-          final navigation = <Widget>[
-            if (kindSwitch != null) ...[
-              SizedBox(
-                width: switchWidth,
-                height: 48,
-                child: controller.search.isEmpty
-                    ? kindSwitch
-                    : Padding(
-                        padding: const EdgeInsets.only(left: 4),
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerLeft,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                tr('Результаты поиска', 'Search results'),
-                                style: const TextStyle(
-                                  fontSize: 21,
-                                  height: 1.16,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              const SizedBox(height: 3),
-                              Text(
-                                controller.favoritesOnly
-                                    ? tr('В избранном', 'Favorites')
-                                    : controller.queueOnly
-                                    ? tr('В очереди', 'Queue')
-                                    : controller.searchIncludesGames
-                                    ? tr(
-                                        'Фильмы, сериалы и игры',
-                                        'Films, series and games',
-                                      )
-                                    : tr(
-                                        'Фильмы и сериалы',
-                                        'Films and series',
-                                      ),
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  height: 1.2,
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .onSurfaceVariant,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
+          final narrow =
+              bounds.maxWidth < 990 ||
+              MediaQuery.textScalerOf(context).scale(14) > 18;
+          final heading = FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  label,
+                  style: const TextStyle(
+                    fontFamily: 'Play',
+                    fontWeight: FontWeight.w700,
+                    fontSize: 26,
+                  ),
+                ),
+                const SizedBox(width: 11),
+                Text(
+                  '${controller.total}',
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w500,
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          );
+          final stacked = bounds.maxWidth < 440;
+          final maxActionWidth = stacked
+              ? (bounds.maxWidth - 8) / 2
+              : ((bounds.maxWidth - (bounds.maxWidth > 585 ? 425 : 265)) / 2)
+                    .clamp(44.0, 170.0);
+          final collections = [
+            for (final queue in [false, true]) ...[
+              if (queue) const SizedBox(width: 8),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: maxActionWidth),
+                child: _collectionButton(queue: queue),
               ),
-              const SizedBox(width: 8),
             ],
-            ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: collectionWidth),
-              child: _collectionButton(queue: false),
-            ),
-            const SizedBox(width: 8),
-            ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: collectionWidth),
-              child: _collectionButton(queue: true),
-            ),
           ];
-          final search =
-              searchControls?.call(refresh) ??
-              Align(alignment: Alignment.centerRight, child: refresh);
-          return narrow
-              ? Column(
-                  key: const ValueKey('catalog-listing-toolbar'),
-                  children: [
-                    Row(children: navigation),
-                    const SizedBox(height: 8),
-                    SizedBox(height: 44, child: search),
-                  ],
-                )
-              : Row(
-                  key: const ValueKey('catalog-listing-toolbar'),
-                  children: [
-                    ...navigation,
-                    const SizedBox(width: 12),
-                    Expanded(child: search),
-                  ],
-                );
+          if (stacked && !games) {
+            return Column(
+              key: const ValueKey('catalog-listing-toolbar'),
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(children: collections),
+                const SizedBox(height: 8),
+                search,
+              ],
+            );
+          }
+          return SizedBox(
+            key: const ValueKey('catalog-listing-toolbar'),
+            height: 48,
+            child: Row(
+              children: [
+                if (bounds.maxWidth > 585) ...[
+                  SizedBox(width: narrow ? 116 : 163, child: heading),
+                  const SizedBox(width: 12),
+                ],
+                if (!games) ...collections,
+                const SizedBox(width: 16),
+                Expanded(child: search),
+              ],
+            ),
+          );
         },
       ),
     );
@@ -399,24 +397,76 @@ class CatalogPageView extends StatelessWidget {
     }
   }
 
+  Widget _resumePanel(BuildContext context, WatchEntry entry) {
+    final title = entry.resolveTitle(
+      controller.items
+          .followedBy(controller.favorites?.titles ?? const [])
+          .followedBy(controller.queue?.titles ?? const []),
+      repository: controller.repository,
+    );
+    return ResumePanel(
+      entry: entry,
+      title: title,
+      english: english,
+      onOpen: title == null ? null : () => controller.open(title),
+      onResume: onResume == null ? null : () => onResume!(entry),
+      onDismiss: () {
+        history!.dismissResume();
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              persist: false,
+              content: Text(
+                tr('Блок «Продолжить» скрыт', 'Continue watching hidden'),
+              ),
+              action: SnackBarAction(
+                label: tr('Вернуть', 'Undo'),
+                onPressed: history!.restoreResume,
+              ),
+            ),
+          );
+      },
+    );
+  }
+
   Widget _listing(BuildContext context) {
+    final entry =
+        controller.localCollectionOnly ||
+            controller.search.isNotEmpty ||
+            controller.kind == CatalogKind.games ||
+            (controller.typeFilter != null &&
+                history?.resumeEntry?.data['catalogKind'] !=
+                    controller.typeFilter?.name) ||
+            controller.filter.active
+        ? null
+        : history?.resumeEntry;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _listingToolbar(context),
-        if (controller.loading && controller.items.isEmpty)
+        if (entry == null && controller.loading && controller.items.isEmpty)
           const Expanded(child: Center(child: CircularProgressIndicator()))
         else
           Expanded(
             child: CatalogSectionSwipe(
               key: const ValueKey('catalog-section-swipe'),
-              value: controller.kind,
+              value: controller.kind == CatalogKind.games
+                  ? CatalogKind.games
+                  : controller.typeFilter,
               kinds: kinds,
               onChanged: controller.search.isEmpty ? onKindChanged : null,
               child: _AutoPagedCatalogue(
                 controller: controller,
                 key: PageStorageKey(controller.listingGeneration),
                 slivers: [
+                  if (entry != null)
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(24, 12, 24, 10),
+                      sliver: SliverToBoxAdapter(
+                        child: _resumePanel(context, entry),
+                      ),
+                    ),
                   if (controller.localCollectionOnly &&
                       (controller.queueOnly
                                   ? controller.queue
@@ -472,7 +522,8 @@ class CatalogPageView extends StatelessWidget {
                         ),
                       ),
                     ),
-                  if (controller.items.isEmpty &&
+                  if (!controller.loading &&
+                      controller.items.isEmpty &&
                       controller.error == null &&
                       (!controller.localCollectionOnly ||
                           (controller.queueOnly
@@ -498,13 +549,12 @@ class CatalogPageView extends StatelessWidget {
                         (_, index) {
                           final item = controller.items[index];
                           return CatalogTile(
-                            key: controller.search.isEmpty
-                                ? ValueKey('title-${item.id}')
-                                : searchTileKey(item),
+                            key: searchTileKey(item),
                             onTap: () => controller.open(item),
                             onContextMenu: () => _titleMenu(context, item),
                             child: PosterCardContent(
                               title: item,
+                              warning: controller.warningFor(item),
                               updateLabel: controller.localCollectionOnly
                                   ? controller.updates?.label(item, english)
                                   : null,
@@ -516,9 +566,9 @@ class CatalogPageView extends StatelessWidget {
                           );
                         },
                         childCount: controller.items.length,
-                        findChildIndexCallback: controller.globalSearch
-                            ? searchTileIndex(controller.items)
-                            : null,
+                        findChildIndexCallback: searchTileIndex(
+                          controller.items,
+                        ),
                       ),
                     ),
                   ),
@@ -542,7 +592,9 @@ class CatalogPageView extends StatelessWidget {
       for (final entry in controller.providerStates.entries)
         if (!providerIsHidden(entry.key)) entry,
     ];
+    final entry = history?.resumeFor(title);
     return SourceTable(
+      resume: entry,
       toolbarBuilder: _detailsToolbar,
       updates: controller.updates,
       title: title,
@@ -553,11 +605,42 @@ class CatalogPageView extends StatelessWidget {
       game: title.kind == CatalogKind.games,
       series: title.kind == CatalogKind.series,
       onUseSource: onUseSource,
-      introduction: Padding(
-        padding: const EdgeInsets.only(top: 12, bottom: 24),
-        child: _titleDescription(context, title),
+      introductionBuilder: (filter, filtered) => Padding(
+        padding: const EdgeInsets.only(top: 12, bottom: 10),
+        child: title.kind == CatalogKind.games
+            ? _titleDescription(context, title)
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  CatalogIntro(
+                    key: const ValueKey('desktop-detail-card'),
+                    title: title,
+                    english: english,
+                    entry: entry,
+                    onResume: entry == null || onResume == null
+                        ? null
+                        : () => onResume!(entry),
+                    onTrailer: title.trailer == null || onTrailer == null
+                        ? null
+                        : () => onTrailer!(title),
+                    onProviders: visibleProviderStates.isEmpty ? null : filter,
+                    filtered: filtered,
+                    qualityBadge: qualityBadge(
+                      controller.warningFor(title),
+                      english,
+                    ),
+                  ),
+                  if (controller.detailsLoading)
+                    const LinearProgressIndicator(),
+                  if (controller.detailsError != null)
+                    _error(
+                      controller.detailsError!,
+                      () => controller.open(title),
+                    ),
+                ],
+              ),
       ),
-      footer: Column(
+      footerBuilder: (hidden) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (visibleProviderStates.isEmpty)
@@ -568,36 +651,37 @@ class CatalogPageView extends StatelessWidget {
               ),
             ),
           for (final entry in visibleProviderStates)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '${providerDisplayLabel(entry.key)} · ${tr('Показано', 'Loaded')}: ${entry.value.items.length} / ${entry.value.total}',
-                  ),
-                  if (entry.value.loading) const LinearProgressIndicator(),
-                  if (entry.value.error != null)
-                    _error(
-                      entry.value.error!,
-                      () => controller.loadMoreSources(entry.key),
+            if (!hidden.contains(entry.key))
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${providerDisplayLabel(entry.key)} · ${tr('Показано', 'Loaded')}: ${entry.value.items.length} / ${entry.value.total}',
                     ),
-                  if (!entry.value.loading &&
-                      entry.value.error == null &&
-                      entry.value.items.isEmpty)
-                    Text(tr('Ничего не найдено', 'No sources found')),
-                  if (entry.value.hasMore &&
-                      !entry.value.loading &&
-                      entry.value.error == null)
-                    DesktopActionButton(
-                      icon: Icons.expand_more_rounded,
-                      label:
-                          '${tr('Ещё', 'More')} ${providerDisplayLabel(entry.key)}',
-                      onPressed: () => controller.loadMoreSources(entry.key),
-                    ),
-                ],
+                    if (entry.value.loading) const LinearProgressIndicator(),
+                    if (entry.value.error != null)
+                      _error(
+                        entry.value.error!,
+                        () => controller.loadMoreSources(entry.key),
+                      ),
+                    if (!entry.value.loading &&
+                        entry.value.error == null &&
+                        entry.value.items.isEmpty)
+                      Text(tr('Ничего не найдено', 'No sources found')),
+                    if (entry.value.hasMore &&
+                        !entry.value.loading &&
+                        entry.value.error == null)
+                      DesktopActionButton(
+                        icon: Icons.expand_more_rounded,
+                        label:
+                            '${tr('Ещё', 'More')} ${providerDisplayLabel(entry.key)}',
+                        onPressed: () => controller.loadMoreSources(entry.key),
+                      ),
+                  ],
+                ),
               ),
-            ),
         ],
       ),
     );
@@ -673,7 +757,7 @@ class CatalogPageView extends StatelessWidget {
               Text(
                 tr('Описание отсутствует', 'No English description available'),
               ),
-            if (FavoritesController.eligible(title)) _titleActions(title),
+
             if (title.kind == CatalogKind.games)
               Padding(
                 padding: const EdgeInsets.only(top: 16),
@@ -826,13 +910,17 @@ class SourceTable extends StatefulWidget {
     this.providers,
     this.title,
     this.onUseSource,
-    this.introduction,
+    this.introductionBuilder,
+    this.resume,
     this.updates,
     this.toolbarBuilder,
-    this.footer,
+    this.footerBuilder,
     super.key,
   });
-  final Widget? introduction, footer;
+  final Widget Function(VoidCallback showProviders, bool filtered)?
+  introductionBuilder;
+  final Widget Function(Set<SourceProvider> hidden)? footerBuilder;
+  final WatchEntry? resume;
   final TrackerUpdates? updates;
   final Widget Function(Widget search)? toolbarBuilder;
   final CatalogTitle? title;
@@ -849,6 +937,22 @@ class _SourceTableState extends State<SourceTable> {
   final expanded = <String>{};
   int? season, episode;
   final hiddenProviders = <SourceProvider>{};
+  Future<void> filterProviders() async {
+    final result = await chooseProviders(
+      context,
+      providers,
+      hiddenProviders,
+      english: widget.english,
+    );
+    if (!mounted || result == null) return;
+    setState(() {
+      hiddenProviders
+        ..clear()
+        ..addAll(result.intersection(providers));
+      if (hiddenProviders.length == providers.length) hiddenProviders.clear();
+    });
+  }
+
   Set<SourceProvider> get providers => visibleProviders(
     widget.providers ?? widget.sources.map((source) => source.row.provider),
   ).toSet();
@@ -860,6 +964,7 @@ class _SourceTableState extends State<SourceTable> {
       expanded.clear();
     }
     hiddenProviders.retainAll(providers);
+    if (hiddenProviders.length == providers.length) hiddenProviders.clear();
     if (season != null &&
         !seasons.availableSourceSeasons(widget.sources).contains(season)) {
       season = null;
@@ -952,7 +1057,7 @@ class _SourceTableState extends State<SourceTable> {
     return Tooltip(message: tooltip, child: button);
   }
 
-  Widget _actions(CatalogSource source) {
+  Widget _actions(CatalogSource source, {bool compact = false}) {
     final key = '${source.row.provider.name}/${source.row.id}';
     Widget action(bool watch) {
       final label = watch
@@ -973,8 +1078,33 @@ class _SourceTableState extends State<SourceTable> {
             )
           : Icon(watch ? Icons.play_arrow : AppIcons.download, size: 20);
       final actionKey = ValueKey('source-${watch ? 'watch' : 'download'}-$key');
+      if (!widget.game && watch && !compact) {
+        final colors = Theme.of(context).colorScheme;
+        return FilledButton.icon(
+          key: actionKey,
+          icon: icon,
+          label: Text(label),
+          onPressed: enabled ? () => _use(source, true) : null,
+          style: FilledButton.styleFrom(
+            backgroundColor: colors.primary,
+            foregroundColor: colors.onPrimary,
+            textStyle: const TextStyle(
+              fontFamily: 'Play',
+              fontSize: 15,
+              fontWeight: FontWeight.bold,
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(15),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            minimumSize: const Size(0, 40),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+        );
+      }
       return DesktopActionButton(
         key: actionKey,
+        revealLabel: widget.game,
         size: 40,
         onPressed: enabled ? () => _use(source, watch) : null,
         icon: watch ? Icons.play_arrow_rounded : AppIcons.download,
@@ -992,7 +1122,8 @@ class _SourceTableState extends State<SourceTable> {
             Flexible(child: action(true)),
             const SizedBox(width: 6),
           ],
-          Flexible(child: action(false)),
+          if (widget.game || source.row.canDownload)
+            Flexible(child: action(false)),
         ],
       ),
     );
@@ -1044,7 +1175,7 @@ class _SourceTableState extends State<SourceTable> {
     SourceResults sources,
   ) => LayoutBuilder(
     builder: (context, constraints) {
-      final inset = widget.introduction == null ? 0.0 : 24.0;
+      final inset = widget.introductionBuilder == null ? 0.0 : 24.0;
       final width = constraints.maxWidth - inset * 2;
       final filters = <({double? width, Widget child})>[
         if (widget.series)
@@ -1125,136 +1256,220 @@ class _SourceTableState extends State<SourceTable> {
       final unique = sources.uniqueCount == sources.matchedCount
           ? ''
           : ' · ${tr('Уникальных', 'Unique')}: ${sources.uniqueCount}';
-      final header = ColoredBox(
-        color: background,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Column(
+      final integrated = widget.introductionBuilder != null && !widget.game;
+      final pickers = Wrap(
+        key: const ValueKey('source-primary-filters'),
+        spacing: 10,
+        runSpacing: 8,
+        children: [
+          for (final filter in filters)
+            SizedBox(
+              width: filter.width?.clamp(0, ((width - 10) / 2).clamp(120, 176)),
+              height: 44,
+              child: filter.child,
+            ),
+        ],
+      );
+      final colors = Theme.of(context).colorScheme;
+      final header = integrated
+          ? ColoredBox(
               key: const ValueKey('source-filters'),
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (widget.toolbarBuilder == null)
-                  _searchField(width: width.clamp(44, 360), inline: true),
-                if (providers.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  Wrap(
-                    key: const ValueKey('source-providers'),
-                    spacing: 6,
-                    runSpacing: 4,
-                    children: [
-                      for (final provider in providers)
-                        SizedBox(
-                          height: 40,
-                          child: FilterChip(
-                            showCheckmark: false,
-                            selectedColor: Theme.of(context)
-                                .colorScheme
-                                .primaryContainer,
-                            labelStyle: TextStyle(
-                              color: !hiddenProviders.contains(provider)
-                                  ? Theme.of(context).colorScheme.primary
-                                  : Theme.of(context).colorScheme.onSurface,
-                            ),
-                            shape: const StadiumBorder(),
-                            key: ValueKey('source-provider-${provider.name}'),
-                            label: Text(providerDisplayLabel(provider)),
-                            padding: const EdgeInsets.symmetric(horizontal: 6),
-                            labelPadding: const EdgeInsets.symmetric(
-                              horizontal: 4,
-                            ),
-                            materialTapTargetSize:
-                                MaterialTapTargetSize.shrinkWrap,
-                            selected: !hiddenProviders.contains(provider),
-                            tooltip: hiddenProviders.contains(provider)
-                                ? '${tr('Показать', 'Show')} ${providerDisplayLabel(provider)}'
-                                : '${tr('Скрыть', 'Hide')} ${providerDisplayLabel(provider)}',
-                            onSelected: (selected) => setState(() {
-                              if (selected) {
-                                hiddenProviders.remove(provider);
-                              } else {
-                                hiddenProviders.add(provider);
-                              }
-                            }),
+              color: background,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 9, bottom: 13),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  tr('Варианты просмотра', 'Viewing options'),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontFamily: 'Play',
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 11),
+                              Tooltip(
+                                message:
+                                    '${sources.matchedCount} / ${widget.sources.length}$unique',
+                                child: Text(
+                                  '${sources.matchedCount}',
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    color: colors.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
+                        if (widget.series && width >= 980) pickers,
+                        const SizedBox(width: 10),
+                        _searchField(
+                          width: (width * .34).clamp(125, 290),
+                          inline: true,
+                        ),
+                      ],
+                    ),
+                    if (widget.series && width < 980) ...[
+                      const SizedBox(height: 8),
+                      pickers,
                     ],
-                  ),
-                ],
-              ],
-            ),
-            const SizedBox(height: 8),
-            SizedBox(
-              height: 24,
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  '${tr('Найдено', 'Results')}: ${sources.matchedCount} / ${widget.sources.length}$unique',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  ],
                 ),
               ),
-            ),
-            const SizedBox(height: 8),
-            if (widget.series)
-              Wrap(
-                key: const ValueKey('source-primary-filters'),
-                spacing: 12,
-                runSpacing: 8,
+            )
+          : ColoredBox(
+              color: background,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  for (final filter in filters)
-                    SizedBox(
-                      width: filter.width?.clamp(0, width),
-                      height: 44,
-                      child: filter.child,
+                  Column(
+                    key: const ValueKey('source-filters'),
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (widget.toolbarBuilder == null)
+                        _searchField(width: width.clamp(44, 360), inline: true),
+                      if (providers.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Wrap(
+                          key: const ValueKey('source-providers'),
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: [
+                            for (final provider in providers)
+                              SizedBox(
+                                height: 40,
+                                child: FilterChip(
+                                  showCheckmark: false,
+                                  selectedColor: Theme.of(context)
+                                      .colorScheme
+                                      .primaryContainer,
+                                  labelStyle: TextStyle(
+                                    color: !hiddenProviders.contains(provider)
+                                        ? Theme.of(context).colorScheme.primary
+                                        : Theme.of(context)
+                                              .colorScheme
+                                              .onSurface,
+                                  ),
+                                  shape: const StadiumBorder(),
+                                  key: ValueKey(
+                                    'source-provider-${provider.name}',
+                                  ),
+                                  label: Text(providerDisplayLabel(provider)),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                  ),
+                                  labelPadding: const EdgeInsets.symmetric(
+                                    horizontal: 4,
+                                  ),
+                                  materialTapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                  selected: !hiddenProviders.contains(provider),
+                                  tooltip: hiddenProviders.contains(provider)
+                                      ? '${tr('Показать', 'Show')} ${providerDisplayLabel(provider)}'
+                                      : '${tr('Скрыть', 'Hide')} ${providerDisplayLabel(provider)}',
+                                  onSelected: (selected) => setState(() {
+                                    if (selected) {
+                                      hiddenProviders.remove(provider);
+                                    } else {
+                                      hiddenProviders.add(provider);
+                                    }
+                                  }),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    height: 24,
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        '${tr('Найдено', 'Results')}: ${sources.matchedCount} / ${widget.sources.length}$unique',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
+                  ),
+                  const SizedBox(height: 8),
+                  if (widget.series) pickers,
+                  const SizedBox(height: 12),
                 ],
               ),
-            const SizedBox(height: 12),
-          ],
-        ),
-      );
+            );
       Widget sourceRow(CatalogSource source) {
         final key = '${source.row.provider.name}/${source.row.id}';
         final watched = WatchedScope.of(context);
         final title = widget.title;
+        final row = source.row;
+        final active = widget.resume?.matchesSource(source) == true;
+        final caption = widget.game
+            ? row.title
+            : sourceCaption(source, widget.english);
+        final quality = sourceQuality(source);
         final details = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            TruncatedText(
-              source.row.title,
-              maxLines: 1,
-              style: const TextStyle(fontWeight: FontWeight.bold),
-              key: ValueKey('source-name-$key'),
-            ),
-            for (final text in [source.audio, source.channel])
-              if (text != null && text.isNotEmpty)
-                Text(
-                  text,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodySmall,
+            Tooltip(
+              message: caption == row.title ? '' : row.title,
+              child: TruncatedText(
+                caption,
+                key: ValueKey('source-name-$key'),
+                style: const TextStyle(
+                  fontFamily: 'Play',
+                  fontSize: 17,
+                  fontWeight: FontWeight.bold,
                 ),
+              ),
+            ),
+            if (!widget.game) ...[
+              const SizedBox(height: 5),
+              TruncatedText(
+                sourceDetails(
+                  source,
+                  title,
+                  widget.english,
+                  series: widget.series,
+                ),
+                style: TextStyle(
+                  fontFamily: 'Play',
+                  fontSize: 14,
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            ],
+            if (active)
+              Text(
+                tr('Вы смотрели', 'Previously watched'),
+                style: TextStyle(color: colors.primary, fontSize: 13),
+              ),
             if (source.restriction != null || failures.containsKey(key))
               Text(
                 source.restriction != null
                     ? ProviderFailure(
-                        source.row.provider,
+                        row.provider,
                         source.restriction!,
                       ).label(widget.english)
                     : failures[key]!,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
+                style: TextStyle(color: colors.error),
               ),
           ],
-        );
-        final metadata = SourceMetadata(
-          source: source,
-          english: widget.english,
-          singleLine: true,
-          scrollable: false,
         );
         final updates = widget.updates;
         final updateTitle = widget.title;
@@ -1268,99 +1483,187 @@ class _SourceTableState extends State<SourceTable> {
             ? null
             : updates!.actionTooltip(pending, widget.english);
         final isNew = pending.isNotEmpty;
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: SourceActionOverlay(
-            key: ValueKey('source-actions-$key'),
-            busy: busy == key,
-            actions: _actions(source),
-            child: Container(
-              key: ValueKey(
-                'source-${source.row.provider.name}-${source.row.id}',
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-              constraints: const BoxConstraints(minHeight: 54),
-              decoration: BoxDecoration(
-                color: isNew
-                    ? Color.alphaBlend(const Color(0x22703b1b), tableColor)
-                    : tableColor,
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(
-                  color: isNew
-                      ? const Color(0x99ffc18a)
-                      : Theme.of(context).colorScheme.outlineVariant,
-                ),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: LayoutBuilder(
-                      builder: (context, box) => Row(
-                        children: [
-                          Expanded(child: details),
-                          const SizedBox(width: 12),
-                          ConstrainedBox(
-                            constraints: BoxConstraints(
-                              maxWidth: box.maxWidth * .48,
+        final game = widget.game;
+        final narrow = width < (isNew ? 920 : 760);
+        final transfer = FittedBox(
+          fit: BoxFit.scaleDown,
+          child: TransferSummary(row, english: widget.english),
+        );
+        final buttons = Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (updateLabel != null &&
+                source.canWatch &&
+                widget.onUseSource != null &&
+                (source.uri != null || source.topic != null)) ...[
+              _updateButton(source, updateLabel, updateTooltip!),
+              const SizedBox(width: 8),
+            ],
+            _actions(source, compact: width < 640),
+            const SizedBox(width: 8),
+            DesktopActionButton(
+              key: ValueKey('source-watched-$key'),
+              size: 40,
+              revealLabel: false,
+              label: tr('Просмотрено', 'Watched'),
+              selected:
+                  title != null &&
+                  watched?.sourceWatched(title, source) == true,
+              icon: Icons.visibility_outlined,
+              onPressed: title == null || watched == null
+                  ? null
+                  : () async {
+                      try {
+                        await watched.toggle(title, source);
+                      } catch (_) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                tr(
+                                  'Не удалось сохранить отметку',
+                                  'Could not save watched status',
+                                ),
+                              ),
                             ),
-                            child: metadata,
-                          ),
-                        ],
+                          );
+                        }
+                      }
+                    },
+            ),
+          ],
+        );
+        final card = Container(
+          key: ValueKey('source-${row.provider.name}-${row.id}'),
+          padding: EdgeInsets.symmetric(
+            horizontal: width < 640 ? 12 : 18,
+            vertical: 14,
+          ),
+          decoration: BoxDecoration(
+            color: isNew
+                ? Color.alphaBlend(const Color(0x22703b1b), tableColor)
+                : active
+                ? Color.alphaBlend(
+                    colors.primary.withValues(alpha: .07),
+                    tableColor,
+                  )
+                : tableColor,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: isNew
+                  ? const Color(0x99ffc18a)
+                  : active
+                  ? colors.primary.withValues(alpha: .55)
+                  : colors.outlineVariant.withValues(alpha: .6),
+            ),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  if (!game) ...[
+                    Container(
+                      key: ValueKey('source-quality-$key'),
+                      width: 70,
+                      height: 42,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: active
+                            ? colors.primary
+                            : colors.surfaceContainerHigh,
+                        border: Border.all(
+                          color: colors.outlineVariant.withValues(alpha: .55),
+                        ),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: quality.isEmpty
+                          ? Icon(
+                              Icons.video_library_outlined,
+                              size: 19,
+                              color: active
+                                  ? colors.onPrimary
+                                  : colors.onSurfaceVariant,
+                            )
+                          : FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                quality,
+                                style: TextStyle(
+                                  color: active
+                                      ? colors.onPrimary
+                                      : colors.onSurface,
+                                  fontFamily: 'Play',
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                    ),
+                    const SizedBox(width: 16),
+                  ],
+                  Expanded(child: details),
+                  if (game) ...[
+                    const SizedBox(width: 12),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: width * .45),
+                      child: SourceMetadata(
+                        source: source,
+                        english: widget.english,
+                        singleLine: true,
+                        scrollable: false,
                       ),
                     ),
-                  ),
-                  if (widget.series)
-                    Padding(
-                      padding: const EdgeInsets.only(left: 12),
-                      child: SizedBox(
-                        width: width >= 600 ? 100 : 58,
-                        child: TruncatedText(sourceEpisodeDisplay(source)),
+                  ] else if (!narrow) ...[
+                    const SizedBox(width: 12),
+                    if (row.isTorrent) ...[
+                      SizedBox(
+                        width: 205,
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: transfer,
+                        ),
                       ),
-                    ),
-                  if (!widget.game) ...[
-                    if (updateLabel != null &&
-                        source.canWatch &&
-                        widget.onUseSource != null &&
-                        (source.uri != null || source.topic != null)) ...[
-                      const SizedBox(width: 8),
-                      _updateButton(source, updateLabel, updateTooltip!),
+                      const SizedBox(width: 12),
                     ],
-                    const SizedBox(width: 8),
-                    DesktopActionButton(
-                      key: ValueKey('source-watched-$key'),
-                      size: 40,
-                      revealLabel: false,
-                      label: tr('Просмотрено', 'Watched'),
-                      selected:
-                          title != null &&
-                          watched?.sourceWatched(title, source) == true,
-                      icon: Icons.visibility_outlined,
-                      onPressed: title == null || watched == null
-                          ? null
-                          : () async {
-                              try {
-                                await watched.toggle(title, source);
-                              } catch (_) {
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text(
-                                        tr(
-                                          'Не удалось сохранить отметку',
-                                          'Could not save watched status',
-                                        ),
-                                      ),
-                                    ),
-                                  );
-                                }
-                              }
-                            },
-                    ),
+                    buttons,
                   ],
                 ],
               ),
-            ),
+              if (!game && narrow) ...[
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    if (row.isTorrent)
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: transfer,
+                        ),
+                      )
+                    else
+                      const Spacer(),
+                    Flexible(
+                      flex: 3,
+                      fit: FlexFit.loose,
+                      child: FittedBox(fit: BoxFit.scaleDown, child: buttons),
+                    ),
+                  ],
+                ),
+              ],
+            ],
           ),
+        );
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: game
+              ? SourceActionOverlay(
+                  key: ValueKey('source-actions-$key'),
+                  busy: busy == key,
+                  actions: _actions(source),
+                  child: card,
+                )
+              : card,
         );
       }
 
@@ -1373,8 +1676,10 @@ class _SourceTableState extends State<SourceTable> {
               ? null
               : const NeverScrollableScrollPhysics(),
           slivers: [
-            if (widget.introduction != null)
-              SliverToBoxAdapter(child: widget.introduction),
+            if (widget.introductionBuilder case final intro?)
+              SliverToBoxAdapter(
+                child: intro(filterProviders, hiddenProviders.isNotEmpty),
+              ),
             if (widget.sources.isNotEmpty) ...[
               PinnedHeaderSliver(child: header),
               SliverList(
@@ -1402,11 +1707,11 @@ class _SourceTableState extends State<SourceTable> {
                 }, childCount: sources.rows.length),
               ),
             ],
-            if (widget.footer != null)
+            if (widget.footerBuilder case final footer?)
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.only(top: 8, bottom: 24),
-                  child: widget.footer,
+                  child: footer(hiddenProviders),
                 ),
               ),
           ],

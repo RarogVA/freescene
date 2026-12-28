@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 /// Published in-app release notes, newest first.
-const currentReleaseVersion = '2.1.0';
+const currentReleaseVersion = '2.2.0';
 
 Map<String, List<(IconData, String)>> releaseNotes({
   required bool english,
@@ -9,6 +9,46 @@ Map<String, List<(IconData, String)>> releaseNotes({
   required bool mobile,
 }) => {
   currentReleaseVersion: [
+    (
+      Icons.video_library_outlined,
+      english
+          ? 'Films and series now share a catalogue. Pick a type in the left menu to filter the list. Home clears the filters and scrolls to the top.'
+          : 'Фильмы и сериалы теперь в одном каталоге. В левом меню можно выбрать тип, а «Домой» снимает фильтры и возвращает к началу списка.',
+    ),
+    if (mobile)
+      (
+        Icons.menu_rounded,
+        english
+            ? 'Tap the menu button at the top left to open navigation, favorites, queue, history, downloads and settings.'
+            : 'Кнопка слева вверху открывает меню со всеми разделами, избранным, очередью, историей, загрузками и настройками.',
+      ),
+    (
+      Icons.play_circle_outline,
+      english
+          ? 'Resume unfinished videos from Home or the title page. Closing the panel on Home keeps your viewing history.'
+          : 'Продолжайте просмотр с главной или из карточки. Крестик на главной скрывает блок и сохраняет историю просмотра.',
+    ),
+    (
+      Icons.tune_rounded,
+      english
+          ? 'The new title page shows the provider filter next to the description and availability next to each torrent. A warning on a poster flags camera copies.'
+          : 'В новой карточке фильтр провайдеров рядом с описанием, а у раздач видна доступность. Значок внизу постера предупреждает об экранках.',
+    ),
+    if (tv)
+      (
+        Icons.tv_rounded,
+        english
+            ? 'A colored outline marks the focused source. Press OK to watch it. History is at the bottom of the left menu.'
+            : 'Выбранный источник выделен цветной рамкой. Нажмите ОК для запуска. История теперь внизу левого меню.',
+      ),
+    (
+      Icons.search_rounded,
+      english
+          ? 'Search filters out more reviews, reactions and commentary while keeping words that belong to a title.'
+          : 'В поиске стало меньше обзоров, реакций и разборов. Слова из самого названия сохраняются.',
+    ),
+  ],
+  '2.1.0': [
     (
       Icons.play_circle_outline,
       english

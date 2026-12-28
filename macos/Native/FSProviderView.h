@@ -224,6 +224,8 @@ typedef NS_ENUM(NSInteger, FSWebPlayerStatus) {
     self.pendingPlayback=NO;
     [self showControls];
     [self.watchedClock sample:NO at:NSProcessInfo.processInfo.systemUptime];[self.watchLaunch sample:NO at:NSProcessInfo.processInfo.systemUptime];
+    [self.watchLaunch flush];
+    self.watchLaunch.resumeChecked=NO;
     if(self.selectsPlayer && !self.contentRulesReady) return;
     self.playerStatus=FSWebLoading;
     self.lastPlaybackReport=0;self.playbackState=nil;self.position.busy=YES;self.nativeControls=YES;self.loadStarted=NSDate.timeIntervalSinceReferenceDate;
@@ -409,12 +411,27 @@ typedef NS_ENUM(NSInteger, FSWebPlayerStatus) {
     NSInteger position=(NSInteger)p,duration=(NSInteger)d;
     self.timeLabel.stringValue=[NSString stringWithFormat:@"%ld:%02ld / %ld:%02ld",position/60,position%60,duration/60,duration%60];
     [self.watchedClock sample:[value[@"playing"] isEqual:@YES] at:self.lastPlaybackReport];
-    [self.watchLaunch sample:[value[@"playing"] isEqual:@YES] at:self.lastPlaybackReport];
+    if(self.watchLaunch) {
+        BOOL playing=[value[@"playing"] isEqual:@YES];
+        BOOL ended=[value[@"ended"] isEqual:@YES];
+        BOOL seekable=d>0 && [value[@"seekable"] isEqual:@YES];
+        long long durationMs=llround(d*1000),positionMs=llround(p*1000);
+        long long target=playing && seekable ? [self.watchLaunch takeResumeForDuration:durationMs] : 0;
+        BOOL preroll=self.watchLaunch.resumeDurationMs>0 && durationMs<self.watchLaunch.resumeDurationMs*0.8;
+        [self.watchLaunch sample:playing && !preroll at:self.lastPlaybackReport];
+        if(target>0 && positionMs<=5000) {
+            NSString *seek=[NSString stringWithFormat:@"window.__freesceneControls?.command({action:'seek',value:%lld/1000})",target];
+            [self.web evaluateJavaScript:seek inFrame:message.frameInfo inContentWorld:WKContentWorld.pageWorld completionHandler:nil];
+        } else if(!preroll && (seekable || ended)) {
+            [self.watchLaunch observePosition:positionMs duration:durationMs ended:ended];
+        }
+    }
     [self updatePlaybackControls];
 }
 - (void)stop {
     self.pendingPlayback=NO;
     [self.watchedClock sample:NO at:NSProcessInfo.processInfo.systemUptime];[self.watchLaunch sample:NO at:NSProcessInfo.processInfo.systemUptime];
+    [self.watchLaunch flush];
     [self.playbackTimer invalidate];self.playbackTimer=nil;
     [self.web.configuration.userContentController removeScriptMessageHandlerForName:@"FreeSceneControls"];
     ++self.loadGeneration;[self.readiness invalidate];self.readiness=nil;

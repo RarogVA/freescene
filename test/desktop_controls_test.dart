@@ -485,8 +485,8 @@ void main() {
       await tester.pumpAndSettle();
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await mouse.addPointer(location: Offset.zero);
-      expect(find.byKey(const ValueKey('catalog-filter')), findsNothing);
-      expect(find.byKey(const ValueKey('catalog-refresh')), findsNothing);
+      expect(find.byKey(const ValueKey('catalog-filter')), findsOneWidget);
+      expect(find.byKey(const ValueKey('catalog-refresh')), findsOneWidget);
       final favorite = find.byKey(const ValueKey('catalog-favorites'));
       final queueButton = find.byKey(const ValueKey('catalog-queue'));
       final favoriteLeft = tester.getTopLeft(favorite).dx;
@@ -525,16 +525,23 @@ void main() {
       final toolbar = find.byKey(const ValueKey('catalog-details-toolbar'));
       expect(
         find.descendant(of: toolbar, matching: find.byType(FavoriteButton)),
-        findsNothing,
+        findsOneWidget,
       );
       expect(
         find.descendant(
           of: toolbar,
           matching: find.byKey(const ValueKey('source-search-pill')),
         ),
-        findsOneWidget,
+        findsNothing,
       );
-      expect(favoriteRect.top, greaterThan(tester.getRect(toolbar).bottom));
+      expect(
+        favoriteRect.top,
+        greaterThanOrEqualTo(tester.getRect(toolbar).top),
+      );
+      expect(
+        favoriteRect.bottom,
+        lessThanOrEqualTo(tester.getRect(toolbar).bottom),
+      );
       expect(queueRect.left, greaterThanOrEqualTo(favoriteRect.right + 16));
       expect(find.byType(AddFavoriteIcon), findsOneWidget);
       await mouse.moveTo(tester.getCenter(back));

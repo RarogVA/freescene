@@ -14,9 +14,10 @@ void main() {
   test(
     'changelog version order handles future versions and build metadata',
     () {
-      expect(ReleaseChangelog.shouldShow('2.1.10'), isFalse);
+      expect(ReleaseChangelog.shouldShow('2.2.10'), isFalse);
       expect(ReleaseChangelog.shouldShow('v2.0.9+68'), isTrue);
-      expect(ReleaseChangelog.shouldShow('v2.1.0+69'), isFalse);
+      expect(ReleaseChangelog.shouldShow('v2.1.0+69'), isTrue);
+      expect(ReleaseChangelog.shouldShow('v2.2.0+70'), isFalse);
       expect(ReleaseChangelog.shouldShow('1.10.11'), isTrue);
       expect(ReleaseChangelog.shouldShow(null), isTrue);
     },

@@ -109,6 +109,7 @@ void main() {
       expect(FocusManager.instance.primaryFocus, isNot(isA<RemoteFocusNode>()));
     }
 
+    await tap('menu');
     await tap('settings');
     expect(find.byKey(const ValueKey('remote-settings-back')), findsOneWidget);
     await tap('settings-back');

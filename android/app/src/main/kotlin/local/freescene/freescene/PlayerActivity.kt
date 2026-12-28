@@ -106,7 +106,8 @@ open class PlayerActivity : Activity() {
             videos.find { it.optInt("index") == fileIndex }?.let { metadata.put("subtitle", it.optString("name")).put("sizeBytes", it.optLong("size")) }
             "torrent:$torrentId:$fileIndex"
         } else WatchHistory.key(metadata, intent.getStringExtra("watchedSource") ?: intent.getStringExtra("playbackId"))
-        WatchHistory(this).record(key, metadata).also { if (it) TorrentEngine.syncWatchHistory(this, torrentId, fileIndex) }
+        WatchHistory(this).record(key, metadata, playbackKey = playbackKey)
+            .also { if (it) TorrentEngine.syncWatchHistory(this, torrentId, fileIndex) }
     }
     private val watchedClock = WatchedClock { WatchedHistory(this).set(intent.getStringExtra("watchedSource"), intent.getStringExtra("watchedTitle"), true) }
     private val watchTime = object : Runnable {

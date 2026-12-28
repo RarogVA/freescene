@@ -215,54 +215,58 @@ void main() {
   });
 
   for (final width in [320.0, 430.0]) {
-    testWidgets(
-      'phone search overlays sections and retains actions at $width',
-      (tester) async {
-        size(tester, Size(width, 800));
-        final repository = InteractionCatalog();
-        await tester.pumpWidget(android(repository));
+    testWidgets('phone search and drawer retain actions at $width', (
+      tester,
+    ) async {
+      size(tester, Size(width, 800));
+      final repository = InteractionCatalog();
+      await tester.pumpWidget(android(repository));
+      await tester.pumpAndSettle();
+      final input = find.byKey(const ValueKey('mobile-search-input'));
+      expect(find.byKey(const ValueKey('android-kind-switch')), findsNothing);
+      expect(
+        tester.getRect(control('menu')).right,
+        lessThanOrEqualTo(tester.getRect(input).left),
+      );
+      expect(find.byKey(const ValueKey('mobile-search-voice')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('mobile-search-open')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('mobile-search-input')),
+        'Демонстрация 2',
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      expect(repository.searches.last, 'Демонстрация 2');
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byTooltip('Очистить поиск'));
+      await tester.pumpAndSettle();
+      expect(repository.searches.last, '');
+      await tester.tap(find.byKey(const ValueKey('mobile-search-filter')));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await tester.tap(find.text('Отмена'));
+      await tester.pumpAndSettle();
+      for (final kind in [CatalogKind.series, CatalogKind.movies]) {
+        await tester.tap(control('menu'));
         await tester.pumpAndSettle();
-        final kinds = find.byKey(const ValueKey('android-kind-switch'));
-        final before = tester.getRect(kinds);
-        final search = find.byKey(const ValueKey('mobile-search-pill'));
-        expect(tester.getRect(search).left, greaterThan(before.right));
-        await tester.tap(find.byKey(const ValueKey('mobile-search-open')));
+        await tester.tap(control('kind-${kind.name}'));
         await tester.pumpAndSettle();
-        expect(tester.getRect(kinds), before);
-        expect(tester.getRect(search).left, before.left);
-        await tester.enterText(
-          find.byKey(const ValueKey('mobile-search-input')),
-          'Демонстрация 2',
+        expect(repository.lastKind, kind);
+        expect(
+          control('title-${kind.name}-demo:${kind.name}:1'),
+          findsOneWidget,
         );
-        await tester.testTextInput.receiveAction(TextInputAction.search);
+        await tester.drag(
+          find.byKey(const PageStorageKey('android-grid')),
+          const Offset(0, -180),
+        );
         await tester.pumpAndSettle();
-        expect(repository.searches.last, 'Демонстрация 2');
-        expect(tester.takeException(), isNull);
-        await tester.tap(find.byTooltip('Очистить поиск'));
-        await tester.pumpAndSettle();
-        expect(repository.searches.last, '');
-        await tester.tap(find.byKey(const ValueKey('mobile-search-filter')));
-        await tester.pumpAndSettle();
-        expect(find.byType(AlertDialog), findsOneWidget);
-        await tester.tap(find.text('Отмена'));
-        await tester.pumpAndSettle();
-        final swipe = find.byType(CatalogSectionSwipe);
-        await tester.drag(swipe, const Offset(-160, 0));
-        await tester.pumpAndSettle();
-        expect(repository.lastKind, CatalogKind.series);
-        await tester.drag(swipe, const Offset(-160, 0));
-        await tester.pumpAndSettle();
-        expect(repository.lastKind, CatalogKind.series);
-        await tester.drag(swipe, const Offset(160, 0));
-        await tester.pumpAndSettle();
-        expect(repository.lastKind, CatalogKind.movies);
-        await tester.drag(swipe, const Offset(0, -180));
-        await tester.pumpAndSettle();
-        expect(repository.lastKind, CatalogKind.movies);
-        expect(tester.takeException(), isNull);
-        await tester.pumpWidget(const SizedBox());
-      },
-    );
+        expect(repository.lastKind, kind);
+      }
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
   }
 
   testWidgets(
@@ -433,6 +437,15 @@ void main() {
       }
 
       expect(await nativeSwipe(-1), isTrue);
+      expect(
+        find.byKey(const ValueKey('title-movies-demo:movies:1')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('title-series-demo:series:1')),
+        findsOneWidget,
+      );
+      expect(await nativeSwipe(1), isTrue);
       expect(repository.lastKind, CatalogKind.movies);
       expect(await nativeSwipe(1), isTrue);
       expect(repository.lastKind, CatalogKind.series);
@@ -445,13 +458,18 @@ void main() {
       await tester.drag(find.byType(CatalogSectionSwipe), const Offset(180, 0));
       await tester.pumpAndSettle();
       expect(repository.lastKind, CatalogKind.movies);
+      expect(await nativeSwipe(-1), isTrue);
+      expect(
+        find.byKey(const ValueKey('title-series-demo:series:1')),
+        findsOneWidget,
+      );
       await tester.enterText(
         find.byKey(const ValueKey('catalog-search')),
         'Демонстрация',
       );
       await tester.pumpAndSettle();
       expect(await nativeSwipe(1), isFalse);
-      expect(find.text('Результаты поиска'), findsOneWidget);
+      expect(find.text('Результаты'), findsOneWidget);
       final cards = tester.widgetList<PosterCardContent>(
         find.byType(PosterCardContent),
       );
@@ -461,7 +479,14 @@ void main() {
       );
       await tester.tap(find.byKey(const ValueKey('catalog-search-clear')));
       await tester.pumpAndSettle();
-      expect(repository.lastKind, CatalogKind.movies);
+      expect(
+        find.byKey(const ValueKey('title-movies-demo:movies:1')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('title-series-demo:series:1')),
+        findsOneWidget,
+      );
       await tester.pumpWidget(const SizedBox());
     },
   );
@@ -483,6 +508,7 @@ void main() {
               ? FreeSceneApp(
                   initialPreferences: Preferences(),
                   savePreferences: (_) async {},
+                  nativeService: const NativeTorrentService(),
                   catalogRepository: repository,
                 )
               : android(repository, tv: platform == 'tv'),
@@ -494,39 +520,31 @@ void main() {
               : control('title-movies-demo:movies:1'),
         );
         await tester.pumpAndSettle();
-        final provider = find.byKey(const ValueKey('source-provider-demo'));
         final providerControl = desktop
-            ? provider
-            : control('source-provider-demo');
-        final colors = Theme.of(tester.element(providerControl)).colorScheme;
-        if (desktop) {
-          final chip = tester.widget<FilterChip>(provider);
-          expect(chip.showCheckmark, isFalse);
-          expect(chip.selected, isTrue);
-          expect(chip.selectedColor, colors.primaryContainer);
-          expect(chip.labelStyle!.color, colors.primary);
-          final trailer = tester.getRect(
-            find.byKey(const ValueKey('catalog-trailer')),
-          );
-          final favorite = tester.getRect(find.byType(FavoriteButton));
-          final queue = tester.getRect(find.byType(QueueButton));
-          expect(favorite.left, trailer.right + 16);
-          expect(queue.left, favorite.right + 16);
-          expect(favorite.top, trailer.top);
-        } else {
-          expect(
-            find.descendant(of: providerControl, matching: find.byType(Icon)),
-            findsNothing,
-          );
-          final style = tester.widget<OutlinedButton>(providerControl).style!;
-          expect(style.backgroundColor!.resolve({}), colors.primaryContainer);
-          expect(style.foregroundColor!.resolve({}), colors.primary);
-        }
+            ? find.byKey(const ValueKey('catalog-provider-filter'))
+            : control('provider-filter');
+        final colors = Theme.of(tester.element(find.byType(Scaffold).first))
+            .colorScheme;
+        final trailer = desktop
+            ? find.byKey(const ValueKey('catalog-trailer'))
+            : control('trailer');
+        expect(
+          tester.getRect(providerControl).right,
+          greaterThan(tester.getRect(trailer).right),
+        );
         await tester.ensureVisible(providerControl);
+        await tester.pumpAndSettle();
         await tester.tap(providerControl);
         await tester.pumpAndSettle();
-        expect(find.text('Источник 0'), findsNothing);
-        await tester.tap(providerControl);
+        final provider = find.byKey(const ValueKey('provider-demo'));
+        expect(tester.widget<CheckboxListTile>(provider).value, isTrue);
+        await tester.tap(provider);
+        await tester.pumpAndSettle();
+        final apply = find.widgetWithText(FilledButton, 'Применить');
+        expect(tester.widget<FilledButton>(apply).onPressed, isNull);
+        await tester.tap(find.text('Выбрать все'));
+        await tester.pumpAndSettle();
+        await tester.tap(apply);
         await tester.pumpAndSettle();
         for (final button in [
           desktop ? find.byType(FavoriteButton) : control('favorite-title'),

@@ -2,6 +2,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:freescene/app.dart';
+import 'package:freescene/catalog/catalog_page.dart';
+import 'package:freescene/catalog/catalog_tile.dart';
 import 'package:freescene/providers/demo.dart';
 import 'package:freescene/settings/preferences.dart';
 import 'package:freescene/torrent/native_torrent.dart';
@@ -38,6 +40,51 @@ class _Native extends NativeTorrentService {
 }
 
 void main() {
+  testWidgets('Home returns to the first row from the grid and a title', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1024, 650);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(
+      FreeSceneApp(
+        initialPreferences: Preferences(),
+        savePreferences: (_) async {},
+        catalogRepository: DemoCatalog(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    ScrollController grid() => tester
+        .widget<CustomScrollView>(
+          find.descendant(
+            of: find.byType(CatalogPageView),
+            matching: find.byType(CustomScrollView),
+          ),
+        )
+        .controller!;
+    for (final fromTitle in [false, true]) {
+      grid().jumpTo(grid().position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(grid().offset, greaterThan(0));
+      if (fromTitle) {
+        await tester.tap(find.byType(CatalogTile).hitTestable().first);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('catalog-back')), findsOneWidget);
+      }
+      await tester.tap(find.byKey(const ValueKey('sidebar-home')));
+      await tester.pumpAndSettle();
+      expect(grid().offset, 0);
+      for (final kind in ['movies', 'series']) {
+        expect(
+          find.byKey(ValueKey('title-$kind-demo:$kind:1')).hitTestable(),
+          findsOneWidget,
+        );
+      }
+    }
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('sidebar icon rendering stays identical when collapsed', (
     tester,
   ) async {

@@ -171,10 +171,20 @@ void main() {
     expect(scroll.offset, 0);
     expect(cards, findsOneWidget);
     expect(_control('source-demo-157'), findsOneWidget);
-    await tester.tap(_control('source-provider-demo'));
+    await tester.ensureVisible(_control('provider-filter'));
+    await tester.tap(_control('provider-filter'));
     await tester.pumpAndSettle();
-    expect(cards, findsNothing);
-    await tester.tap(_control('source-provider-demo'));
+    final provider = find.byKey(const ValueKey('provider-demo'));
+    expect(tester.widget<CheckboxListTile>(provider).value, isTrue);
+    await tester.tap(provider);
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, 'Применить'))
+          .onPressed,
+      isNull,
+    );
+    await tester.tap(find.text('Отмена'));
     await tester.pumpAndSettle();
     expect(_control('source-demo-157'), findsOneWidget);
     await tester.tap(_control('source-clear'));

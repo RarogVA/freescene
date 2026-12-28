@@ -15,7 +15,10 @@ import org.robolectric.annotation.Config
 class WatchHistoryTest {
     private val context get() = RuntimeEnvironment.getApplication()
     private val metadata get() = JSONObject().put("title", "Series").put("sourceType", "torrent").put("provider", "Zona")
-    @Before fun clear() { context.getSharedPreferences("watch-history", Context.MODE_PRIVATE).edit().clear().commit() }
+    @Before fun clear() {
+        for (name in listOf("watch-history", "playback-history"))
+            context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
+    }
     private fun entries(store: WatchHistory = WatchHistory(context)) = store.snapshot()["entries"] as List<*>
     @Test fun threeSecondsExcludePauseAndCountOnlyOncePerFile() {
         var records = 0
@@ -80,5 +83,66 @@ class WatchHistoryTest {
         report(3600000, true)
         repeat(2) { looper.idleFor(java.time.Duration.ofSeconds(1)); report(3601000L + it * 1000, true) }
         assertEquals(1, records)
+    }
+    @Test fun snapshotUsesOnlyActivePlaybackPointsForExistingHistoryEntries() {
+        val playback = PlaybackHistory(context)
+        val store = WatchHistory(context)
+        val key = "torrent:abc:1"
+        playback.save(key, 1500, 0)
+        assertTrue(entries().isEmpty())
+        assertTrue(store.record(key, metadata, 1000))
+        assertTrue(store.record("torrent:abc:2", metadata, 2000))
+        val first = entries()[1] as Map<*, *>
+        assertEquals(1500L, first["positionMs"])
+        assertEquals(0L, first["durationMs"])
+        assertFalse((entries()[0] as Map<*, *>).containsKey("positionMs"))
+        playback.save(key, 35000, 70000)
+        assertEquals(70000L, (entries()[1] as Map<*, *>)["durationMs"])
+        playback.save(key, 70000, 70000, true)
+        assertFalse((entries()[1] as Map<*, *>).containsKey("positionMs"))
+        playback.save(key, 41000, 70000)
+        store.remove(listOf(WatchHistory.hash(key)))
+        assertEquals(1, entries().size)
+        assertEquals(41000L, PlaybackHistory(context).read(key)?.position)
+    }
+    @Test fun webEpisodeProgressSurvivesReopenWithoutExposingEitherKey() {
+        val web = "web:fixture:https://private.invalid/video?token=secret"
+        val source = metadata.put("sourceType", "provider").put("webPlayer", 1)
+            .put("progressId", WatchHistory.hash(web)).put("positionMs", 9999)
+        val store = WatchHistory(context)
+        PlaybackHistory(context).save(web, 12345, 60000)
+        assertTrue(store.record("episode1", source, 1000))
+        assertTrue(store.record("episode2", source, 2000, playbackKey = web))
+        val values = entries()
+        val latest = values.first() as Map<*, *>
+        assertEquals(12345L, latest["positionMs"])
+        assertFalse(latest.containsKey("progressId"))
+        assertFalse((values.last() as Map<*, *>).containsKey("positionMs"))
+        assertFalse(context.getSharedPreferences("watch-history", Context.MODE_PRIVATE).all.toString().contains("secret"))
+        PlaybackHistory(context).clear(web)
+        assertFalse((entries().first() as Map<*, *>).containsKey("positionMs"))
+    }
+    @Test fun existingDirectSourceUsesTheExactMediaKeyAndRejectsBadProgress() {
+        val key = "source:fixture:film42"
+        val source = metadata.put("sourceType", "provider").put("sourceProvider", "fixture").put("sourceId", "film42")
+        WatchHistory(context).record("stable", source)
+        PlaybackHistory(context).save(key, 9000, 60000)
+        assertEquals(9000L, (entries().first() as Map<*, *>)["positionMs"])
+        val prefs = context.getSharedPreferences("playback-history", Context.MODE_PRIVATE)
+        for (invalid in listOf("999", "60000", "10000.25", "true", "\"9000\"", "null", "-1")) {
+            prefs.edit().putString("media:" + WatchHistory.hash(key), """{"position":$invalid,"duration":60000}""").commit()
+            assertFalse((entries().first() as Map<*, *>).containsKey("positionMs"))
+        }
+    }
+    @Test fun legacyWebRecordCanShareTheDirectKeyButNeverAcrossEpisodes() {
+        val source = metadata.put("sourceType", "provider").put("sourceProvider", "fixture")
+            .put("sourceId", "film").put("webPlayer", 0)
+        val store = WatchHistory(context)
+        store.record("web", source, 1000)
+        store.record("web:episode:1", source.put("webEpisodeIndex", 1), 2000)
+        PlaybackHistory(context).save("source:fixture:film", 37000, 64000)
+        val values = entries()
+        assertEquals(37000L, (values.last() as Map<*, *>)["positionMs"])
+        assertFalse((values.first() as Map<*, *>).containsKey("positionMs"))
     }
 }

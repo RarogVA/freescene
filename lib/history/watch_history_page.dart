@@ -17,6 +17,7 @@ class WatchHistoryPage extends StatefulWidget {
     this.onPlay,
     this.onOpenTitle,
     this.remote,
+    this.menuButton,
     this.mobile = false,
     super.key,
   });
@@ -26,6 +27,7 @@ class WatchHistoryPage extends StatefulWidget {
   final Future<void> Function(WatchEntry)? onPlay;
   final Future<void> Function(WatchEntry)? onOpenTitle;
   final RemoteFocus? remote;
+  final Widget? menuButton;
   @override
   State<WatchHistoryPage> createState() => WatchHistoryPageState();
 }
@@ -188,7 +190,7 @@ class WatchHistoryPageState extends State<WatchHistoryPage> {
       ],
     );
     if (widget.remote != null) {
-      if (tv && id == 'history-back') {
+      if ((tv || widget.menuButton != null) && id == 'history-back') {
         return TvBackButton(
           key: ValueKey(id),
           id: id,
@@ -422,6 +424,12 @@ class WatchHistoryPageState extends State<WatchHistoryPage> {
           trailing: children.last,
         );
       }
+      final leading = widget.menuButton == null
+          ? children.first
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [widget.menuButton!, children.first],
+            );
       if (constraints.maxWidth < 620) {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -432,7 +440,7 @@ class WatchHistoryPageState extends State<WatchHistoryPage> {
                 alignment: WrapAlignment.spaceBetween,
                 spacing: 8,
                 runSpacing: 8,
-                children: [children.first, children.last],
+                children: [leading, children.last],
               ),
             ),
             const SizedBox(height: 12),
@@ -442,7 +450,7 @@ class WatchHistoryPageState extends State<WatchHistoryPage> {
       }
       return Row(
         children: [
-          children.first,
+          leading,
           const SizedBox(width: 16),
           Expanded(child: Center(child: children[1])),
           const SizedBox(width: 16),

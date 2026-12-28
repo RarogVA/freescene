@@ -17,11 +17,13 @@ class AndroidDownloads extends StatefulWidget {
     required this.focus,
     required this.back,
     required this.english,
+    this.menuButton,
     super.key,
   });
   final RemoteFocus focus;
   final VoidCallback back;
   final bool english;
+  final Widget? menuButton;
   @override
   State<AndroidDownloads> createState() => _AndroidDownloadsState();
 }
@@ -154,23 +156,27 @@ class _AndroidDownloadsState extends State<AndroidDownloads> {
 
   Widget mobileHeader() => Row(
     children: [
+      ?widget.menuButton,
       mobileIcon(
         'downloads-back',
         Icons.arrow_back,
         tr('Назад', 'Back'),
         widget.back,
       ),
-      const SizedBox(width: 12),
+      const SizedBox(width: 4),
       Expanded(
-        child: Text(
-          tr('Загрузки', 'Downloads'),
-          textAlign: TextAlign.center,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: Theme.of(context).textTheme.headlineSmall,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            tr('Загрузки', 'Downloads'),
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.headlineSmall,
+          ),
         ),
       ),
-      const SizedBox(width: 12),
+      const SizedBox(width: 4),
       mobileIcon(
         'download-refresh',
         Icons.refresh,

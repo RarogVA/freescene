@@ -1,4 +1,5 @@
 export 'src/catalog_models.dart';
+export 'src/screen_copy.dart';
 export 'src/catalog_dictionaries.dart';
 export 'src/series_coverage.dart';
 export 'src/source.dart';

@@ -17,6 +17,14 @@ static inline BOOL FSWatchNumber(id value,double min,double max) {
 static inline BOOL FSWatchID(id value) {
     return [value isKindOfClass:NSString.class] && [value length]==64 && [value rangeOfCharacterFromSet:[[NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdef"] invertedSet]].location==NSNotFound;
 }
+static const long long FSWatchMaxTimeMs=7LL*24*60*60*1000;
+static inline void FSWatchSetProgress(NSMutableDictionary *entry,long long position,long long duration) {
+    if(position>=1000 && position<=FSWatchMaxTimeMs && duration>=0 && duration<=FSWatchMaxTimeMs && (!duration || position<duration)) {
+        entry[@"positionMs"]=@(position);entry[@"durationMs"]=@(duration);
+    } else {
+        [entry removeObjectForKey:@"positionMs"];[entry removeObjectForKey:@"durationMs"];
+    }
+}
 static inline NSMutableDictionary *FSWatchClean(id raw) {
     NSMutableDictionary *out=[NSMutableDictionary new];if(![raw isKindOfClass:NSDictionary.class])return out;
     for(NSString *field in @[@"title",@"subtitle",@"provider",@"quality",@"catalogId",@"catalogName",@"catalogEnglishName",@"sourceProvider",@"sourceId",@"downloadDirectory"]) {
@@ -56,6 +64,10 @@ static inline NSArray *FSWatchRead(NSError **error) {
         if(++checked>5000)break;
         NSMutableDictionary *entry=FSWatchClean(raw);
         if(!entry[@"title"] || !entry[@"sourceType"] || !FSWatchID(raw[@"id"]) || !FSWatchNumber(raw[@"watchedAt"],1,8640000000000000.))continue;
+        // Progress belongs to the player. Never accept seek positions from
+        // launch metadata, including a replay of an old Flutter snapshot.
+        if(FSWatchNumber(raw[@"positionMs"],1000,FSWatchMaxTimeMs) && FSWatchNumber(raw[@"durationMs"] ?: @0,0,FSWatchMaxTimeMs))
+            FSWatchSetProgress(entry,[raw[@"positionMs"] longLongValue],[raw[@"durationMs"] longLongValue]);
         entry[@"id"]=raw[@"id"];entry[@"watchedAt"]=raw[@"watchedAt"];[entries addObject:entry];
     }
     return FSWatchSorted(entries);
@@ -80,6 +92,19 @@ static inline BOOL FSWatchRecord(NSString *key,NSDictionary *metadata,long long 
 static inline NSDictionary *FSWatchSnapshot(void) {
     @synchronized(NSFileManager.defaultManager) { NSError *error=nil;NSArray *entries=FSWatchRead(&error);return error ? nil : @{@"entries":entries}; }
 }
+static inline BOOL FSWatchSaveProgress(NSString *key,long long watchedAt,long long position,long long duration) {
+    @synchronized(NSFileManager.defaultManager) {
+        NSError *error=nil;NSArray *entries=FSWatchRead(&error);if(error)return NO;
+        NSString *identity=FSWatchHash(key);
+        for(NSMutableDictionary *entry in entries) {
+            if(![identity isEqual:entry[@"id"]] || [entry[@"watchedAt"] longLongValue]!=watchedAt)continue;
+            FSWatchSetProgress(entry,position,duration);
+            return FSWatchWrite(entries);
+        }
+        // A removed, evicted or newer launch must never be recreated/overwritten.
+        return NO;
+    }
+}
 static inline NSNumber *FSWatchRemove(id ids) {
     if(![ids isKindOfClass:NSArray.class] || [ids count]>500)return nil;for(id identity in ids)if(!FSWatchID(identity))return nil;
     @synchronized(NSFileManager.defaultManager) {
@@ -96,18 +121,71 @@ static inline NSNumber *FSWatchRemove(id ids) {
 @property NSString *key;
 @property double elapsed,last;
 @property BOOL active,recorded;
+@property long long recordedAt,positionMs,durationMs;
+@property long long resumeDurationMs;
+@property BOOL resumeChecked,dirty,finished;
+@property double lastSave;
 - (void)select:(NSString *)key metadata:(NSDictionary *)metadata;
 - (void)sample:(BOOL)playing at:(double)now;
+- (long long)takeResumeForDuration:(long long)duration;
+- (void)observePosition:(long long)position duration:(long long)duration ended:(BOOL)ended;
+- (void)flush;
 @end
 @implementation FSWatchLaunch
 - (void)select:(NSString *)key metadata:(NSDictionary *)metadata {
+    [self flush];
     self.key=key;self.metadata=metadata;self.elapsed=0;self.last=0;self.active=NO;self.recorded=NO;
+    self.recordedAt=0;self.positionMs=0;self.durationMs=0;self.lastSave=0;self.resumeChecked=NO;self.resumeDurationMs=0;self.finished=NO;
+}
+- (long long)takeResumeForDuration:(long long)duration {
+    if(self.resumeChecked || !self.key.length || duration<0 || duration>FSWatchMaxTimeMs)return 0;
+    if(self.resumeDurationMs && duration<self.resumeDurationMs*0.8)return 0;
+    NSString *identity=FSWatchHash(self.key);
+    for(NSDictionary *entry in FSWatchSnapshot()[@"entries"]) {
+        if(![identity isEqual:entry[@"id"]])continue;
+        long long position=[entry[@"positionMs"] longLongValue],previous=[entry[@"durationMs"] longLongValue];
+        if(!position)break;
+        // A short preroll must not consume the movie's bookmark.
+        if(duration && previous && duration<previous*0.8 && self.metadata[@"webPlayer"]) {
+            self.resumeDurationMs=previous;
+            return 0;
+        }
+        if(duration && position>=duration)break;
+        self.recordedAt=[entry[@"watchedAt"] longLongValue];
+        self.resumeChecked=YES;
+        return position;
+    }
+    self.resumeChecked=YES;
+    return 0;
+}
+- (void)observePosition:(long long)position duration:(long long)duration ended:(BOOL)ended {
+    if(!self.recordedAt || (!self.recorded && !ended))return;
+    if(ended) {
+        if(self.finished)return;
+        self.finished=YES;position=0;duration=0;
+    } else if(self.finished) {
+        if(!self.active)return;
+        self.finished=NO;
+    }
+    if(position<0 || position>FSWatchMaxTimeMs || duration<0 || duration>FSWatchMaxTimeMs)return;
+    if(position==self.positionMs && duration==self.durationMs && !ended)return;
+    self.positionMs=position;self.durationMs=duration;self.dirty=YES;
+    if(ended || !self.active || self.last-self.lastSave>=30)[self flush];
+}
+- (void)flush {
+    if(!self.dirty)return;
+    FSWatchSaveProgress(self.key,self.recordedAt,self.positionMs,self.durationMs);
+    self.dirty=NO;self.lastSave=self.last;
 }
 - (void)sample:(BOOL)playing at:(double)now {
     double delta=now-self.last;
     if(!self.recorded && self.active && delta>=0 && delta<=6) {
         self.elapsed+=delta;
-        if(self.elapsed>=3) { self.recorded=FSWatchRecord(self.key,self.metadata,(long long)(NSDate.date.timeIntervalSince1970*1000));if(self.recorded && self.didRecord)self.didRecord(); }
+        if(self.elapsed>=3) {
+            long long launched=(long long)(NSDate.date.timeIntervalSince1970*1000);
+            self.recorded=FSWatchRecord(self.key,self.metadata,launched);
+            if(self.recorded) { self.recordedAt=launched;if(self.didRecord)self.didRecord(); }
+        }
     }
     self.last=now;self.active=playing;
 }

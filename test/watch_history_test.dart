@@ -244,9 +244,7 @@ void main() {
     },
   );
   for (final tv in [false, true]) {
-    testWidgets('Android history navigation and lists menu tv=$tv', (
-      tester,
-    ) async {
+    testWidgets('Android history navigation and drawer tv=$tv', (tester) async {
       size(tester, tv ? const Size(1280, 720) : const Size(390, 844));
       await tester.pumpWidget(
         AndroidApp(
@@ -272,17 +270,16 @@ void main() {
         );
         await tester.tap(find.byKey(const ValueKey('remote-history')));
       } else {
-        final nav = find.byKey(const ValueKey('android-mobile-navigation'));
         expect(
-          find.descendant(of: nav, matching: find.byType(RemoteButton)),
-          findsNWidgets(4),
+          find.byKey(const ValueKey('android-mobile-navigation')),
+          findsNothing,
         );
-        await tester.tap(find.byKey(const ValueKey('remote-lists')));
+        await tester.tap(find.byKey(const ValueKey('remote-menu')));
         await tester.pumpAndSettle();
         for (final id in ['favorites', 'queue', 'history']) {
-          expect(find.byKey(ValueKey('lists-$id')), findsOneWidget);
+          expect(find.byKey(ValueKey('remote-$id')), findsOneWidget);
         }
-        await tester.tap(find.byKey(const ValueKey('lists-history')));
+        await tester.tap(find.byKey(const ValueKey('remote-history')));
       }
       await tester.pumpAndSettle();
       expect(find.text('История просмотра'), findsOneWidget);
@@ -305,13 +302,9 @@ void main() {
       );
       expect(find.text('История просмотра'), findsOneWidget);
       if (!tv) {
-        expect(
-          find.byKey(const ValueKey('android-mobile-navigation')),
-          findsOneWidget,
-        );
-        await tester.tap(find.byKey(const ValueKey('remote-lists')));
+        await tester.tap(find.byKey(const ValueKey('remote-menu')));
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('lists-favorites')));
+        await tester.tap(find.byKey(const ValueKey('remote-favorites')));
         await tester.pumpAndSettle();
         expect(find.text('История просмотра'), findsNothing);
       }

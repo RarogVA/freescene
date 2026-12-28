@@ -33,7 +33,6 @@ import 'widgets/release_changelog.dart';
 import 'catalog/catalog_models.dart';
 import 'catalog/catalog_controller.dart';
 import 'catalog/catalog_page.dart';
-import 'catalog/catalog_kind_switch.dart';
 import 'catalog/favorites.dart';
 import 'domain/provider_display.dart';
 import 'catalog/watch_queue.dart';
@@ -188,9 +187,7 @@ class _FreeSceneAppState extends State<FreeSceneApp>
     if (state == AppLifecycleState.resumed) {
       unawaited(watched.refresh());
       unawaited(widget.updates?.refresh(force: false));
-    }
-    if (state == AppLifecycleState.resumed && _page == _Page.history) {
-      watchHistory.refresh();
+      unawaited(watchHistory.refresh());
     }
   }
 
@@ -222,6 +219,8 @@ class _FreeSceneAppState extends State<FreeSceneApp>
           return mounted && !(_navigator.currentState?.canPop() ?? true);
         } else if (call.method == 'releasePlaybackStarted') {
           _releasePlayback.started(call.arguments);
+        } else if (call.method == 'watchHistoryChanged') {
+          await watchHistory.refresh();
         } else if (call.method == 'watchedChanged') {
           await watched.refresh();
         } else if (call.method == 'navigateBack') {
@@ -244,6 +243,7 @@ class _FreeSceneAppState extends State<FreeSceneApp>
             })
             .catchError((_) => null),
       );
+      unawaited(watchHistory.refresh());
       _torrents = TorrentController(
         widget.nativeService!,
         () => _preferences.notifications,
@@ -348,23 +348,33 @@ class _FreeSceneAppState extends State<FreeSceneApp>
     if (_preferences.showGames) CatalogKind.games,
   ];
 
-  Widget _catalogSwitch() => CatalogKindSwitch(
-    key: const ValueKey('catalog-kind-switch'),
-    value: switch (_lastCatalogPage) {
-      _Page.series => CatalogKind.series,
-      _Page.games => CatalogKind.games,
-      _ => CatalogKind.movies,
-    },
-    english: _preferences.english,
-    kinds: _catalogKinds,
-    onChanged: _selectKind,
-  );
-
-  void _selectKind(CatalogKind kind) => _selectPage(switch (kind) {
-    CatalogKind.movies => _Page.movies,
-    CatalogKind.series => _Page.series,
-    CatalogKind.games => _Page.games,
-  });
+  CatalogKind? _activeType;
+  void _selectKind(CatalogKind kind) {
+    _searchDebounce?.cancel();
+    final clear = _catalogKind != null && kind == _activeType;
+    if (kind == CatalogKind.games || _activeType == CatalogKind.games) {
+      _search.clear();
+      _catalogSearch = '';
+      _showFavorites = _showQueue = false;
+    }
+    setState(() {
+      _activeType = clear ? null : kind;
+      _page = _lastCatalogPage = switch (_activeType) {
+        CatalogKind.games => _Page.games,
+        CatalogKind.series => _Page.series,
+        _ => _Page.movies,
+      };
+    });
+    unawaited(
+      _catalog?.browse(
+        kind: kind,
+        allTypes: clear,
+        search: _search.text,
+        favoritesOnly: _showFavorites,
+        queueOnly: _showQueue,
+      ),
+    );
+  }
 
   CatalogKind? get _catalogKind => switch (_page) {
     _Page.movies => CatalogKind.movies,
@@ -413,7 +423,6 @@ class _FreeSceneAppState extends State<FreeSceneApp>
       } else {
         unawaited(
           _catalog!.browse(
-            kind: _catalogKind,
             search: _search.text.trim(),
             favoritesOnly: _showFavorites,
             queueOnly: _showQueue,
@@ -503,6 +512,7 @@ class _FreeSceneAppState extends State<FreeSceneApp>
     _favoriteSearch = '';
     _queueSearch = '';
     setState(() {
+      _activeType = null;
       _page = _Page.movies;
       _lastCatalogPage = _Page.movies;
       _showFavorites = false;
@@ -572,7 +582,32 @@ class _FreeSceneAppState extends State<FreeSceneApp>
     return task.videos.where((file) => file.index == index).firstOrNull;
   }
 
+  bool _resuming = false;
+  Future<void> _resume(WatchEntry entry) async {
+    if (_resuming) return;
+    _resuming = true;
+    try {
+      await _playHistory(entry);
+    } catch (e) {
+      _messenger.currentState?.showSnackBar(
+        SnackBar(
+          content: Text(
+            text(
+              'Не удалось продолжить просмотр. Выберите другой источник.',
+              'Could not resume playback. Try another source.',
+            ),
+          ),
+        ),
+      );
+    } finally {
+      _resuming = false;
+      if (mounted) unawaited(watchHistory.refresh());
+    }
+  }
+
   Future<void> _playHistory(WatchEntry entry) async {
+    final page = _page, selection = _catalog?.selected;
+    final generation = _catalog?.listingGeneration;
     if (entry.data['sourceType'] == 'torrent') {
       await _torrents!.replayHistory(
         entry.id,
@@ -591,7 +626,13 @@ class _FreeSceneAppState extends State<FreeSceneApp>
       });
     } else {
       final match = await resolveHistorySource(entry, _catalog!.repository);
-      if (!mounted || _page != _Page.history) return;
+      if (!mounted ||
+          _page != page ||
+          generation != _catalog?.listingGeneration ||
+          _catalog?.selected?.kind != selection?.kind ||
+          _catalog?.selected?.id != selection?.id) {
+        return;
+      }
       await _useCatalogSource(
         match.source,
         true,
@@ -729,6 +770,8 @@ class _FreeSceneAppState extends State<FreeSceneApp>
     setState(() {
       _preferences = value;
       if (leaveGames) {
+        _activeType = null;
+        _search.clear();
         _lastCatalogPage = _Page.movies;
         if (_page == _Page.games) _page = _Page.movies;
       }
@@ -851,6 +894,39 @@ class _FreeSceneAppState extends State<FreeSceneApp>
                                   leading: const Icon(AppIcons.home),
                                   onTap: _goHome,
                                 ),
+                                for (final kind in _catalogKinds)
+                                  _sidebarButton(
+                                    context,
+                                    key: ValueKey('catalog-kind-${kind.name}'),
+                                    compact: compact,
+                                    dense: dense,
+                                    label: switch (kind) {
+                                      CatalogKind.movies => text(
+                                        'Фильмы',
+                                        'Films',
+                                      ),
+                                      CatalogKind.series => text(
+                                        'Сериалы',
+                                        'Series',
+                                      ),
+                                      CatalogKind.games => text(
+                                        'Игры',
+                                        'Games',
+                                      ),
+                                    },
+                                    leading: Icon(switch (kind) {
+                                      CatalogKind.movies =>
+                                        Icons.movie_outlined,
+                                      CatalogKind.series =>
+                                        Icons.video_library_outlined,
+                                      CatalogKind.games =>
+                                        Icons.sports_esports_outlined,
+                                    }),
+                                    selected:
+                                        _catalogKind != null &&
+                                        _activeType == kind,
+                                    onTap: () => _selectKind(kind),
+                                  ),
                                 const Spacer(),
                                 for (final entry in [
                                   (
@@ -921,14 +997,6 @@ class _FreeSceneAppState extends State<FreeSceneApp>
               Expanded(
                 child: Column(
                   children: [
-                    if (_catalogKind != null && _catalog == null)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
-                        child: Align(
-                          alignment: Alignment.center,
-                          child: _catalogSwitch(),
-                        ),
-                      ),
                     Expanded(
                       child: _page == _Page.settings
                           ? _settings()
@@ -958,7 +1026,8 @@ class _FreeSceneAppState extends State<FreeSceneApp>
                                   : _showTrailer,
                               controller: _catalog!,
                               english: _preferences.english,
-                              kindSwitch: _catalogSwitch(),
+                              history: watchHistory,
+                              onResume: _torrents == null ? null : _resume,
                               onKindChanged: _selectKind,
                               kinds: _catalogKinds,
                               searchControls: (refresh) => DesktopSearchField(
@@ -973,7 +1042,8 @@ class _FreeSceneAppState extends State<FreeSceneApp>
                                   'Очистить поиск',
                                   'Clear search',
                                 ),
-                                expandedWidth: 480,
+                                expandedWidth: 600,
+                                alwaysExpanded: true,
                                 trailing: [
                                   DesktopSearchAction(
                                     key: const ValueKey('catalog-voice'),
@@ -1086,6 +1156,7 @@ class _FreeSceneAppState extends State<FreeSceneApp>
         child: compact
             ? IconButton.filledTonal(
                 key: key,
+                isSelected: selected,
                 onPressed: onTap,
                 icon: icon,
                 style: IconButton.styleFrom(

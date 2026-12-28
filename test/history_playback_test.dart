@@ -188,9 +188,9 @@ void main() {
       );
       await tester.pumpAndSettle();
       if (platform == 'phone') {
-        await tester.tap(find.byKey(const ValueKey('remote-lists')));
+        await tester.tap(find.byKey(const ValueKey('remote-menu')));
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('lists-history')));
+        await tester.tap(find.byKey(const ValueKey('remote-history')));
       } else {
         await tester.tap(
           find.byKey(

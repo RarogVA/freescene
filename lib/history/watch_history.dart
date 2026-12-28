@@ -35,6 +35,7 @@ Map<String, Object?> sourceWatchHistory(
 
 class WatchEntry {
   WatchEntry._(this.data);
+  static const _maxTimeMs = 7 * 24 * 60 * 60 * 1000;
   final Map<String, Object?> data;
   String get id => data['id']! as String;
   String get title => data['title']! as String;
@@ -43,6 +44,47 @@ class WatchEntry {
   String? get quality => compactQuality(data['quality'] as String? ?? subtitle);
   int? get sizeBytes => data['sizeBytes'] as int?;
   int get watchedAt => data['watchedAt']! as int;
+  int get positionMs => data['positionMs'] as int? ?? 0;
+  int get durationMs => data['durationMs'] as int? ?? 0;
+  double? get progress => durationMs > 0 ? positionMs / durationMs : null;
+  String get positionLabel => _time(positionMs);
+  String get durationLabel => _time(durationMs);
+
+  static String _time(int milliseconds) {
+    if (milliseconds <= 0) return '';
+    final time = Duration(milliseconds: milliseconds);
+    String two(int value) => (value % 60).toString().padLeft(2, '0');
+    final hours = time.inHours == 0 ? '' : '${time.inHours}:';
+    return '$hours${two(time.inMinutes)}:${two(time.inSeconds)}';
+  }
+
+  String resumeLabel(bool english) => [
+    if (season case final s?) english ? 'Season $s' : 'Сезон $s',
+    if (episode case final e?) english ? 'Episode $e' : 'Серия $e',
+    if (positionMs > 0) positionLabel,
+  ].join(' · ');
+
+  bool _matchesTitle(CatalogTitle title) =>
+      data['catalogKind'] == title.kind.name && data['catalogId'] == title.id;
+
+  bool matchesSource(CatalogSource source) =>
+      data['sourceType'] == (source.row.isTorrent ? 'torrent' : 'provider') &&
+      data['sourceProvider'] == source.row.provider.name &&
+      data['sourceId'] == source.row.id;
+
+  /// Artwork comes from the current catalogue, never from playback URLs.
+  CatalogTitle? resolveTitle(
+    Iterable<CatalogTitle> knownTitles, {
+    CatalogRepository? repository,
+  }) {
+    final title = knownTitles.where(_matchesTitle).firstOrNull ?? catalogTitle;
+    if (title == null || title.poster != null || repository == null) {
+      return title;
+    }
+    final poster = repository.posterFor(title);
+    return poster == null ? title : title.copyWith(poster: poster);
+  }
+
   CatalogTitle? get catalogTitle {
     final kind = switch (data['catalogKind']) {
       'movies' => CatalogKind.movies,
@@ -127,6 +169,18 @@ class WatchEntry {
     }
     if ((data['season'] as int? ?? 0) > 999) data.remove('season');
     if ((data['episode'] as int? ?? 0) > 9999) data.remove('episode');
+    final position = value['positionMs'];
+    final duration = value['durationMs'] ?? 0;
+    if (position is int &&
+        position >= 1000 &&
+        position <= _maxTimeMs &&
+        duration is int &&
+        duration >= 0 &&
+        duration <= _maxTimeMs &&
+        (duration == 0 || position < duration)) {
+      data['positionMs'] = position;
+      data['durationMs'] = duration;
+    }
     return WatchEntry._(data);
   }
 }
@@ -136,11 +190,50 @@ class WatchHistoryController extends ChangeNotifier {
   final MethodChannel channel;
   List<WatchEntry> entries = [];
   bool loading = false, removing = false, _disposed = false;
+  bool _refreshPending = false;
+  (String, int)? _dismissed;
   String? error;
+
+  WatchEntry? get _latest =>
+      error == null ? entries.where((e) => e.positionMs > 0).firstOrNull : null;
+
+  bool get resumeDismissed => _dismissed != null;
+  WatchEntry? get resumeEntry => resumeDismissed ? null : _latest;
+
+  WatchEntry? resumeFor(CatalogTitle title) => error == null
+      ? entries
+            .where((e) => e.positionMs > 0 && e._matchesTitle(title))
+            .firstOrNull
+      : null;
+
+  void dismissResume() {
+    final entry = resumeEntry;
+    if (entry == null || _disposed) return;
+    _dismissed = (entry.id, entry.watchedAt);
+    notifyListeners();
+  }
+
+  void restoreResume() {
+    if (!resumeDismissed || _disposed) return;
+    _dismissed = null;
+    notifyListeners();
+  }
+
+  void _updateDismissal() {
+    final latest = _latest;
+    if (latest == null || _dismissed != (latest.id, latest.watchedAt)) {
+      _dismissed = null;
+    }
+  }
+
   Future<void> refresh() async {
-    if (loading || removing || _disposed) return;
+    if (_disposed) return;
+    if (loading || removing) {
+      _refreshPending = true;
+      return;
+    }
+    _refreshPending = false;
     loading = true;
-    error = null;
     notifyListeners();
     try {
       final result = await channel.invokeMapMethod<String, dynamic>(
@@ -156,6 +249,8 @@ class WatchHistoryController extends ChangeNotifier {
       if (!_disposed) {
         final ids = <String>{};
         entries = next.where((e) => ids.add(e.id)).take(500).toList();
+        error = null;
+        _updateDismissal();
       }
     } catch (_) {
       if (!_disposed) error = 'read';
@@ -163,6 +258,7 @@ class WatchHistoryController extends ChangeNotifier {
       if (!_disposed) {
         loading = false;
         notifyListeners();
+        if (_refreshPending) await refresh();
       }
     }
   }
@@ -184,12 +280,14 @@ class WatchHistoryController extends ChangeNotifier {
       }
       if (!_disposed) {
         entries = entries.where((e) => !ids.contains(e.id)).toList();
+        _updateDismissal();
       }
       return removed;
     } finally {
       if (!_disposed) {
         removing = false;
         notifyListeners();
+        if (_refreshPending) await refresh();
       }
     }
   }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../catalog/quality_check.dart';
 import 'app_icons.dart';
 
 import '../catalog/catalog_models.dart';
@@ -12,8 +13,9 @@ Duration motionDuration(BuildContext context, [int milliseconds = 180]) =>
     ? Duration.zero
     : Duration(milliseconds: milliseconds);
 
+// Android can scale the 15sp caption more than a single 60sp text run.
 double posterCaptionHeight(BuildContext context) =>
-    MediaQuery.textScalerOf(context).scale(60) + 28;
+    MediaQuery.textScalerOf(context).scale(15) * 4 + 28;
 
 ValueKey<String> searchTileKey(CatalogTitle item) =>
     ValueKey('title-${item.kind.name}-${item.id}');
@@ -178,12 +180,14 @@ class PosterCardContent extends StatelessWidget {
     required this.english,
     required this.favorite,
     required this.queued,
+    this.warning,
     this.updateLabel,
     this.cache,
     super.key,
   });
   final CatalogTitle title;
   final bool english, favorite, queued;
+  final WarningKind? warning;
   final String? updateLabel;
   final PosterDiskCache? cache;
 
@@ -191,6 +195,8 @@ class PosterCardContent extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final marked = WatchedScope.of(context)?.titleWatched(title) == true;
+    final quality = warning?.label(english);
+    final camera = warning == WarningKind.camera;
     return ClipRRect(
       borderRadius: BorderRadius.circular(18),
       child: Column(
@@ -216,7 +222,20 @@ class PosterCardContent extends StatelessWidget {
                       ),
                     ),
                   ),
-                if (title.rating != null)
+                if (quality != null && !camera)
+                  Positioned(
+                    left: 10,
+                    right: 10,
+                    top: title.rating == null && updateLabel == null ? 10 : 48,
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: QualityChip(quality),
+                      ),
+                    ),
+                  ),
+                if (title.rating != null || camera)
                   Positioned(
                     left: 10,
                     top: 10,
@@ -231,7 +250,10 @@ class PosterCardContent extends StatelessWidget {
                           ),
                           const SizedBox(width: 3),
                           Text(
-                            title.rating!.toStringAsFixed(1),
+                            title.rating?.toStringAsFixed(1) ?? '—',
+                            semanticsLabel: title.rating == null
+                                ? (english ? 'Not rated' : 'Пока нет оценки')
+                                : null,
                             style: const TextStyle(
                               color: Colors.white,
                               fontSize: 12,
@@ -257,6 +279,12 @@ class PosterCardContent extends StatelessWidget {
                         ),
                       ),
                     ),
+                  ),
+                if (camera)
+                  Positioned(
+                    left: 10,
+                    bottom: 10,
+                    child: _CameraBadge(quality!),
                   ),
                 if (favorite || queued || marked)
                   Positioned(
@@ -322,6 +350,46 @@ class PosterCardContent extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _CameraBadge extends StatelessWidget {
+  const _CameraBadge(this.label);
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final message = '$label. ${_qualityExplanation(label)}';
+    return Semantics(
+      label: message,
+      child: Tooltip(
+        preferBelow: false,
+        message: label,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(9),
+          border: Border.all(color: const Color(0xff9f682b)),
+          color: const Color(0xff432b14),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+        textStyle: const TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: Color(0xffffcc83),
+        ),
+        excludeFromSemantics: true,
+        triggerMode: TooltipTriggerMode.longPress,
+        waitDuration: const Duration(milliseconds: 210),
+        child: const _PosterBadge(
+          background: Color(0xf04e252a),
+          child: Icon(
+            Icons.warning_amber_rounded,
+            size: 17,
+            applyTextScaling: true,
+            color: Color(0xffffc475),
+          ),
+        ),
       ),
     );
   }
@@ -431,3 +499,58 @@ class _CaptionBadges extends StatelessWidget {
     );
   }
 }
+
+String _qualityExplanation(String label) => switch (label) {
+  'Экранка' => 'Во всех найденных вариантах указана экранная запись. Метки в названии могут быть ошибочными.',
+  'CAM copy' => 'Every listed source is marked as a camera recording. Release tags may be inaccurate.',
+  'Только SD' =>
+    'Среди найденных вариантов нет HD. Лучшее указанное разрешение — SD.',
+  'SD only' => 'The highest listed resolution is SD.',
+  'Low quality' => 'Only camera recordings or SD copies were found.',
+  _ => 'Среди найденных вариантов есть только экранные записи или SD.',
+};
+
+class QualityChip extends StatelessWidget {
+  const QualityChip(this.label, {super.key});
+  final String label;
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: _qualityExplanation(label),
+      preferBelow: false,
+      waitDuration: const Duration(milliseconds: 210),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+        decoration: BoxDecoration(
+          color: const Color(0xff402913),
+          border: Border.all(color: const Color(0x99ecae55)),
+          borderRadius: BorderRadius.circular(9),
+          boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 6)],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.warning_amber_rounded,
+              size: 16,
+              color: Color(0xffffc475),
+            ),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: const TextStyle(
+                color: Color(0xffffd195),
+                fontSize: 12.5,
+                fontFamily: 'Play',
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+Widget? qualityBadge(WarningKind? warning, bool english) =>
+    warning == null ? null : QualityChip(warning.label(english));

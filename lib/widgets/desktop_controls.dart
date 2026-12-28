@@ -120,6 +120,7 @@ class DesktopSearchField extends StatefulWidget {
     this.expandedWidth = 360,
     this.alignment = AlignmentDirectional.centerEnd,
     this.shrinkWrap = false,
+    this.alwaysExpanded = false,
     this.fieldKey,
     this.clearKey,
     super.key,
@@ -132,7 +133,7 @@ class DesktopSearchField extends StatefulWidget {
   final List<Widget> trailing;
   final double expandedWidth;
   final AlignmentGeometry alignment;
-  final bool shrinkWrap;
+  final bool shrinkWrap, alwaysExpanded;
   final Key? fieldKey, clearKey;
 
   @override
@@ -175,7 +176,11 @@ class _DesktopSearchFieldState extends State<DesktopSearchField> {
         );
 
   Widget field(BuildContext context, double width) {
-    final open = hovered || focus.hasFocus || widget.controller.text.isNotEmpty;
+    final open =
+        widget.alwaysExpanded ||
+        hovered ||
+        focus.hasFocus ||
+        widget.controller.text.isNotEmpty;
     final colors = Theme.of(context).colorScheme;
     return Align(
       alignment: widget.alignment,
