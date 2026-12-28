@@ -1274,7 +1274,7 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
                       const SizedBox(height: 8),
                       item(
                         'kind-movies',
-                        Icons.movie_outlined,
+                        catalogKindIcon(CatalogKind.movies),
                         tr('Фильмы', 'Films'),
                         () => toggleType(CatalogKind.movies),
                         selected:
@@ -1284,7 +1284,7 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
                       const SizedBox(height: 8),
                       item(
                         'kind-series',
-                        Icons.video_library_outlined,
+                        catalogKindIcon(CatalogKind.series),
                         tr('Сериалы', 'Series'),
                         () => toggleType(CatalogKind.series),
                         selected:
@@ -1425,14 +1425,14 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
               ),
               item(
                 'kind-movies',
-                Icons.movie_outlined,
+                catalogKindIcon(CatalogKind.movies),
                 tr('Фильмы', 'Films'),
                 () => toggleType(CatalogKind.movies),
                 active: inCatalog && catalog.typeFilter == CatalogKind.movies,
               ),
               item(
                 'kind-series',
-                Icons.video_library_outlined,
+                catalogKindIcon(CatalogKind.series),
                 tr('Сериалы', 'Series'),
                 () => toggleType(CatalogKind.series),
                 active: inCatalog && catalog.typeFilter == CatalogKind.series,
@@ -1840,7 +1840,8 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
                   : math.max(2, (bounds.maxWidth / 180).floor());
               final width =
                   (bounds.maxWidth - inset * 2 - (columns - 1) * gap) / columns;
-              final height = width * 1.45 + posterCaptionHeight(context);
+              final fullHeight = width * 1.45 + posterCaptionHeight(context);
+              final height = tv ? fullHeight * .8 : fullHeight;
               return CustomScrollView(
                 key: const PageStorageKey('android-grid'),
                 controller: gridScroll,
@@ -1913,6 +1914,7 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
     radius: 18,
     padding: EdgeInsets.zero,
     child: PosterCardContent(
+      compactCaption: widget.runtime.tv,
       warning: catalog.warningFor(title),
       title: title,
       english: preferences.english,

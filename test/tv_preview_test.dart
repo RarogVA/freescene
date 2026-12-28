@@ -344,6 +344,16 @@ void main() {
         var plays = 0;
         await launch(tester, size: size, play: (_) async => plays++);
         expect(tester.takeException(), isNull);
+        final tile = tester.getSize(control('title-movies-0'));
+        expect(tile.height, closeTo((tile.width * 1.45 + 88) * .8, .1));
+        if (size.width == 1280) {
+          final secondRow = tester.getRect(control('title-movies-3'));
+          expect(
+            secondRow.top,
+            greaterThan(tester.getRect(control('title-movies-0')).bottom),
+          );
+          expect(secondRow.bottom, lessThanOrEqualTo(size.height));
+        }
         focusNode(tester, 'home').requestFocus();
         await tester.pumpAndSettle();
         for (final id in [

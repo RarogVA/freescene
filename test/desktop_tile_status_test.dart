@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:freescene/catalog/catalog_controller.dart';
+import 'package:freescene/catalog/catalog_models.dart';
 import 'package:freescene/catalog/catalog_page.dart';
 import 'package:freescene/catalog/catalog_tile.dart';
 import 'package:freescene/catalog/favorite_button.dart';
@@ -14,6 +15,34 @@ import 'package:freescene/providers/demo.dart';
 import 'package:freescene/widgets/catalog_style.dart';
 
 void main() {
+  testWidgets('poster badges pair each content type with its menu icon', (
+    tester,
+  ) async {
+    for (final (kind, label, icon) in [
+      (CatalogKind.movies, 'Фильм', Icons.movie_outlined),
+      (CatalogKind.series, 'Сериал', Icons.video_library_outlined),
+      (CatalogKind.games, 'Игра', Icons.sports_esports_outlined),
+    ]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PosterCardContent(
+              title: CatalogTitle(id: kind.name, kind: kind, name: 'Test'),
+              english: false,
+              favorite: false,
+              queued: false,
+            ),
+          ),
+        ),
+      );
+      final badge = find.widgetWithText(Row, label).first;
+      expect(
+        find.descendant(of: badge, matching: find.byIcon(icon)),
+        findsOneWidget,
+      );
+    }
+  });
+
   testWidgets(
     'desktop statuses update together in the shared TV poster badge',
     (tester) async {

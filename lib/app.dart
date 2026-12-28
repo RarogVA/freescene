@@ -914,14 +914,7 @@ class _FreeSceneAppState extends State<FreeSceneApp>
                                         'Games',
                                       ),
                                     },
-                                    leading: Icon(switch (kind) {
-                                      CatalogKind.movies =>
-                                        Icons.movie_outlined,
-                                      CatalogKind.series =>
-                                        Icons.video_library_outlined,
-                                      CatalogKind.games =>
-                                        Icons.sports_esports_outlined,
-                                    }),
+                                    leading: Icon(catalogKindIcon(kind)),
                                     selected:
                                         _catalogKind != null &&
                                         _activeType == kind,

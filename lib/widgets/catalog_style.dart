@@ -17,6 +17,12 @@ Duration motionDuration(BuildContext context, [int milliseconds = 180]) =>
 double posterCaptionHeight(BuildContext context) =>
     MediaQuery.textScalerOf(context).scale(15) * 4 + 28;
 
+IconData catalogKindIcon(CatalogKind kind) => switch (kind) {
+  CatalogKind.movies => Icons.movie_outlined,
+  CatalogKind.series => Icons.video_library_outlined,
+  CatalogKind.games => Icons.sports_esports_outlined,
+};
+
 ValueKey<String> searchTileKey(CatalogTitle item) =>
     ValueKey('title-${item.kind.name}-${item.id}');
 
@@ -152,11 +158,7 @@ class PosterArtwork extends StatelessWidget {
       ),
       child: Center(
         child: Icon(
-          switch (title.kind) {
-            CatalogKind.series => Icons.live_tv_outlined,
-            CatalogKind.games => Icons.sports_esports_outlined,
-            CatalogKind.movies => Icons.local_movies_outlined,
-          },
+          catalogKindIcon(title.kind),
           size: 44,
           color: colors.onSurfaceVariant,
         ),
@@ -180,13 +182,14 @@ class PosterCardContent extends StatelessWidget {
     required this.english,
     required this.favorite,
     required this.queued,
+    this.compactCaption = false,
     this.warning,
     this.updateLabel,
     this.cache,
     super.key,
   });
   final CatalogTitle title;
-  final bool english, favorite, queued;
+  final bool english, favorite, queued, compactCaption;
   final WarningKind? warning;
   final String? updateLabel;
   final PosterDiskCache? cache;
@@ -324,9 +327,11 @@ class PosterCardContent extends StatelessWidget {
             ),
           ),
           SizedBox(
-            height: posterCaptionHeight(context),
+            height: posterCaptionHeight(context) - (compactCaption ? 10 : 0),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+              padding: compactCaption
+                  ? const EdgeInsets.symmetric(horizontal: 12, vertical: 6)
+                  : const EdgeInsets.fromLTRB(12, 10, 12, 12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -429,22 +434,19 @@ class _CaptionBadges extends StatelessWidget {
     final theme = Theme.of(context);
     final dark = theme.brightness == Brightness.dark;
     final colors = theme.colorScheme;
-    final (label, icon, ink, fill) = switch (title.kind) {
+    final (label, ink, fill) = switch (title.kind) {
       CatalogKind.movies => (
         english ? 'Film' : 'Фильм',
-        Icons.local_movies_outlined,
         dark ? const Color(0xffb3d4ff) : const Color(0xff28547f),
         dark ? const Color(0xff2b4057) : const Color(0xffdfedfc),
       ),
       CatalogKind.series => (
         english ? 'Series' : 'Сериал',
-        Icons.tv_outlined,
         dark ? const Color(0xff9edbc3) : const Color(0xff245e49),
         dark ? const Color(0xff294438) : const Color(0xffdbefe5),
       ),
       CatalogKind.games => (
         english ? 'Game' : 'Игра',
-        Icons.sports_esports_outlined,
         dark ? const Color(0xfff3c599) : const Color(0xff774a23),
         dark ? const Color(0xff4c392b) : const Color(0xfff7e6d5),
       ),
@@ -486,7 +488,7 @@ class _CaptionBadges extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(icon, size: 14, color: ink),
+                    Icon(catalogKindIcon(title.kind), size: 14, color: ink),
                     const SizedBox(width: 4),
                     caption(label, ink),
                   ],

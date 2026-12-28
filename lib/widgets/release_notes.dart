@@ -9,7 +9,19 @@ Map<String, List<(IconData, String)>> releaseNotes({
   required bool mobile,
 }) => {
   currentReleaseVersion: [
+    (
+      Icons.movie_outlined,
+      english
+          ? 'Film and series badges on posters now use the same icons as the left menu.'
+          : 'На плитках фильмов и сериалов теперь те же значки, что и в левом меню.',
+    ),
     if (tv) ...[
+      (
+        Icons.grid_view_rounded,
+        english
+            ? 'Catalogue tiles are 20% shorter, so more titles fit on screen without reducing text size.'
+            : 'Плитки каталога стали на 20% ниже. На экране помещается больше постеров, а размер текста остался прежним.',
+      ),
       (
         Icons.tv_rounded,
         english
