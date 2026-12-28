@@ -28,6 +28,7 @@ static inline BOOL FSSetWatched(NSString *source,NSString *title,BOOL watched) {
 @property double elapsed;
 @property double last;
 @property BOOL active;
+@property(nonatomic,copy) void (^didMark)(void);
 - (void)sample:(BOOL)playing at:(double)now;
 @end
 @implementation FSWatchedClock
@@ -35,7 +36,10 @@ static inline BOOL FSSetWatched(NSString *source,NSString *title,BOOL watched) {
     double delta=now-self.last;
     if(self.active && delta>=0 && delta<=6 && self.elapsed<60) {
         self.elapsed+=delta;
-        if(self.elapsed>=60 && !FSSetWatched(self.source,self.title,YES))self.elapsed=59;
+        if(self.elapsed>=60) {
+            if(!FSSetWatched(self.source,self.title,YES))self.elapsed=59;
+            else if(self.didMark)self.didMark();
+        }
     }
     self.last=now;self.active=playing;
 }

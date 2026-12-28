@@ -50,7 +50,19 @@ class _TrackerHistory {
 /// One history per saved title, shared between the two collections. The scan
 /// owns a separate repository so opening a card cannot cancel its page requests.
 class TrackerUpdates extends ChangeNotifier {
-  TrackerUpdates(this.repository, this.favorites, this.queue, {this.file});
+  TrackerUpdates(
+    this.repository,
+    this.favorites,
+    this.queue, {
+    this.file,
+    DateTime Function()? now,
+  }) : _now = now ?? DateTime.now;
+  final DateTime Function() _now;
+  static const _interval = Duration(minutes: 15);
+  final _nextScan = <(String, SourceProvider), DateTime>{};
+  int _changes = 0;
+  bool _badgesChanged = false;
+  Timer? _batchTimer;
   final CatalogRepository repository;
   final FavoritesController favorites, queue;
   final File? file;
@@ -72,10 +84,10 @@ class TrackerUpdates extends ChangeNotifier {
         .toSet();
     if (setEquals(_trackers, trackers)) return;
     _trackers = trackers;
+    _nextScan.removeWhere((key, _) => !trackers.contains(key.$2));
     ++_generation;
     repository.configureProviders(trackers);
-    _again = true;
-    unawaited(refresh());
+    _reschedule();
   }
 
   void sync() {
@@ -91,18 +103,20 @@ class TrackerUpdates extends ChangeNotifier {
       for (final t in [...favorites.titles, ...queue.titles])
         FavoritesController.key(t): t,
     };
-    if (setEquals(_titles.keys.toSet(), titles.keys.toSet()) &&
-        _timer != null) {
+    if (setEquals(_titles.keys.toSet(), titles.keys.toSet()) && _synced) {
       return;
     }
+    _synced = true;
     _titles = titles;
-    _again = true;
+    _nextScan.removeWhere((key, _) => !titles.containsKey(key.$1));
     ++_generation;
-    _timer?.cancel();
-    _timer = titles.isEmpty
-        ? null
-        : Timer.periodic(const Duration(minutes: 15), (_) => refresh());
-    unawaited(refresh());
+    _reschedule();
+  }
+
+  bool _synced = false;
+  void _reschedule() {
+    _again = true;
+    unawaited(refresh(force: false));
   }
 
   Future<void> _restore() async {
@@ -156,10 +170,26 @@ class TrackerUpdates extends ChangeNotifier {
         });
   }
 
-  Future<void> refresh() {
+  // A manual refresh bypasses the cooldown. Foregrounding, timer ticks and
+  // collection edits should only fetch new or stale title/tracker pairs.
+  Future<void> refresh({bool force = true}) {
     if (_disposed) return Future.value();
-    return _scan ??= _refresh().whenComplete(() {
+    return _scan ??= _refresh(force).whenComplete(() {
       _scan = null;
+      _timer?.cancel();
+      if (_disposed || _titles.isEmpty || _trackers.isEmpty) return;
+      final now = _now();
+      final next = _nextScan.values.fold<DateTime?>(
+        null,
+        (earliest, time) =>
+            earliest == null || time.isBefore(earliest) ? time : earliest,
+      );
+      // Avoid spinning while a collection is being restored or saved.
+      final delay = next?.difference(now) ?? _interval;
+      _timer = Timer(
+        delay < const Duration(minutes: 1) ? const Duration(minutes: 1) : delay,
+        () => refresh(force: false),
+      );
     });
   }
 
@@ -194,11 +224,22 @@ class TrackerUpdates extends ChangeNotifier {
     return current;
   }
 
-  Future<void> _refresh() async {
+  void _flushChanges() {
+    if (_changes == 0) return;
+    _changes = 0;
+    _batchTimer?.cancel();
+    _batchTimer = null;
+    _save();
+    if (!_disposed && _badgesChanged) notifyListeners();
+    _badgesChanged = false;
+  }
+
+  Future<void> _refresh(bool force) async {
     await _ready;
     do {
       _again = false;
       if (_disposed ||
+          !_synced ||
           !favorites.ready ||
           !queue.ready ||
           favorites.saving ||
@@ -214,9 +255,11 @@ class TrackerUpdates extends ChangeNotifier {
         for (final key in removed) {
           _history.remove(key);
         }
-        _save();
+        _changes++;
+        _flushChanges();
       }
       final generation = _generation;
+      final started = _now();
       if (_trackers.isEmpty) continue;
       for (final entry in _titles.entries) {
         if (_disposed || generation != _generation) break;
@@ -229,10 +272,21 @@ class TrackerUpdates extends ChangeNotifier {
         final history = _history[entry.key] ?? _TrackerHistory({}, {}, {});
         final additions = <String>{};
         final snapshots = <String, Set<String>>{};
+        final due = <SourceProvider, DateTime>{};
         for (final provider in providers) {
           if (_disposed || generation != _generation) break;
+          final next = _nextScan[(entry.key, provider)];
+          if (!force && next != null && started.isBefore(next)) continue;
           try {
             final snapshot = await _scanProvider(title, provider, generation);
+            // The start year says nothing about whether a series has ended.
+            final archive =
+                title.kind == CatalogKind.movies &&
+                title.year != null &&
+                title.year! < started.year - 1;
+            due[provider] = started.add(
+              archive ? const Duration(hours: 6) : _interval,
+            );
             if (history.byTracker[provider.name]?.containsAll(snapshot) ==
                 true) {
               continue;
@@ -243,9 +297,14 @@ class TrackerUpdates extends ChangeNotifier {
             }
           } catch (_) {
             // A failed tracker keeps its last successful snapshot.
+            due[provider] = started.add(const Duration(minutes: 5));
           }
         }
         if (_disposed || generation != _generation) break;
+        // Only commit cooldowns alongside complete, current-generation data.
+        for (final deadline in due.entries) {
+          _nextScan[(entry.key, deadline.key)] = deadline.value;
+        }
         if (snapshots.isEmpty) continue;
         _history[entry.key] = history;
         history.pending.addAll(additions.difference(history.known));
@@ -253,9 +312,12 @@ class TrackerUpdates extends ChangeNotifier {
           (history.byTracker[snapshot.key] ??= {}).addAll(snapshot.value);
           history.known.addAll(snapshot.value);
         }
-        _save();
-        notifyListeners();
+        if (history.pending.isNotEmpty) _badgesChanged = true;
+        _batchTimer ??= Timer(const Duration(seconds: 5), _flushChanges);
+        if (++_changes >= 25) _flushChanges();
       }
+      _flushChanges();
+      force = false;
       await _writes;
     } while (_again && !_disposed);
   }
@@ -338,6 +400,7 @@ class TrackerUpdates extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _flushChanges();
     _timer?.cancel();
     repository.close();
     super.dispose();

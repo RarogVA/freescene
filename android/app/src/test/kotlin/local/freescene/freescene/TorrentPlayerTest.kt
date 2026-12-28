@@ -35,6 +35,36 @@ class FixtureTorrentPlayer : PlayerActivity() {
 @Config(sdk = [28])
 class TorrentPlayerTest {
     @Test
+    @Suppress("DEPRECATION")
+    fun releaseAcknowledgementWaitsForPlayingVideoAndCarriesOnlyTheSelectedFile() {
+        val controller = Robolectric.buildActivity(android.app.Activity::class.java).setup()
+        val events = mutableListOf<Map<String, String>>()
+        val channel = TorrentChannel(controller.get()) { events.add(it) }
+        val call = io.flutter.plugin.common.MethodCall("torrentPlay", mapOf("releaseSession" to "pending"))
+        val target = channel.playerIntent(call, "a".repeat(40)).getParcelableExtra<android.os.ResultReceiver>("releaseStarted")!!
+        val first = ReleaseStart("S01E05.mp4", target)
+        first.sample(false, firstFrame = true)
+        val next = ReleaseStart("S01E06.mp4", target)
+        next.sample(true)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(events.isEmpty())
+        next.sample(true, firstFrame = true)
+        next.sample(false)
+        next.sample(true)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf(mapOf("session" to "pending", "file" to "S01E06.mp4")), events)
+        val finalFile = ReleaseStart("S01E07.mp4", target)
+        finalFile.sample(false, firstFrame = true)
+        finalFile.sample(true)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("S01E07.mp4", events.last()["file"])
+        controller.pause().stop().destroy()
+        ReleaseStart("late", target).sample(true, firstFrame = true)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(2, events.size)
+    }
+
+    @Test
     @Config(qualifiers = "ru")
     fun englishAppOnRussianDeviceLocalizesControlsMenusAndTorrentStatus() {
         val context = RuntimeEnvironment.getApplication()

@@ -26,23 +26,31 @@ class WatchedController extends ChangeNotifier {
   WatchedController(this.channel);
   final MethodChannel channel;
   Map<String, String> _entries = {};
-  Timer? _timer;
+  Set<String> _titles = {};
+  bool _refreshPending = false;
   final _saving = <String>{};
   bool _disposed = false, _loading = false;
   int _revision = 0;
-  void start() {
-    refresh();
-    _timer ??= Timer.periodic(const Duration(seconds: 2), (_) => refresh());
+
+  void _drainRefresh() {
+    if (_refreshPending && !_loading && _saving.isEmpty && !_disposed) {
+      unawaited(refresh());
+    }
   }
 
   bool titleWatched(CatalogTitle title) =>
-      _entries.containsValue(jsonEncode([title.kind.name, title.id]));
+      _titles.contains(jsonEncode([title.kind.name, title.id]));
   bool manuallyWatched(CatalogTitle title) =>
       _entries.containsKey(jsonEncode([title.kind.name, title.id]));
   bool sourceWatched(CatalogTitle title, CatalogSource source) =>
       _entries.containsKey(watchedIdentity(title, source)['watchedSource']);
   Future<void> refresh() async {
-    if (_loading || _disposed || _saving.isNotEmpty) return;
+    if (_disposed) return;
+    if (_loading || _saving.isNotEmpty) {
+      _refreshPending = true;
+      return;
+    }
+    _refreshPending = false;
     _loading = true;
     final revision = _revision;
     try {
@@ -62,6 +70,7 @@ class WatchedController extends ChangeNotifier {
           (result.length != _entries.length ||
               result.entries.any((e) => _entries[e.key] != e.value))) {
         _entries = result;
+        _titles = result.values.toSet();
         notifyListeners();
       }
     } on MissingPluginException {
@@ -70,6 +79,7 @@ class WatchedController extends ChangeNotifier {
       // Retain the last successfully read state.
     } finally {
       _loading = false;
+      _drainRefresh();
     }
   }
 
@@ -94,6 +104,7 @@ class WatchedController extends ChangeNotifier {
   Future<void> _set(Map<String, String> identity, bool marked) async {
     final sourceKey = identity['watchedSource']!;
     if (!_saving.add(sourceKey)) return;
+    if (_loading) _refreshPending = true;
     ++_revision;
     try {
       await channel.invokeMethod<void>('setWatched', {
@@ -106,16 +117,17 @@ class WatchedController extends ChangeNotifier {
       } else {
         _entries.remove(sourceKey);
       }
+      _titles = _entries.values.toSet();
       notifyListeners();
     } finally {
       _saving.remove(sourceKey);
+      _drainRefresh();
     }
   }
 
   @override
   void dispose() {
     _disposed = true;
-    _timer?.cancel();
     super.dispose();
   }
 }

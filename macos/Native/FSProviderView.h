@@ -35,6 +35,7 @@ typedef NS_ENUM(NSInteger, FSWebPlayerStatus) {
 @property NSArray<NSDictionary *> *episodes;
 @property NSInteger webPlayer;
 @property BOOL selectsPlayer;
+@property BOOL pendingPlayback;
 @property FSWebPlaybackContext *context;
 @property BOOL contentRulesReady;
 @property NSView *loadingCover;
@@ -50,6 +51,7 @@ typedef NS_ENUM(NSInteger, FSWebPlayerStatus) {
 - (instancetype)initWithURL:(NSURL *)url frame:(NSRect)frame player:(NSInteger)player episodes:(NSArray<NSDictionary *> *)episodes context:(nullable FSWebPlaybackContext *)context;
 - (void)applyAppearance;
 - (void)selectHistoryEpisode;
+- (void)requestPlayback;
 - (void)showControls;
 - (void)hideControls;
 - (void)stop;
@@ -219,6 +221,7 @@ typedef NS_ENUM(NSInteger, FSWebPlayerStatus) {
     [self.retryButton applyAppearance];
 }
 - (void)retry:(nullable id)sender {
+    self.pendingPlayback=NO;
     [self showControls];
     [self.watchedClock sample:NO at:NSProcessInfo.processInfo.systemUptime];[self.watchLaunch sample:NO at:NSProcessInfo.processInfo.systemUptime];
     if(self.selectsPlayer && !self.contentRulesReady) return;
@@ -308,6 +311,7 @@ typedef NS_ENUM(NSInteger, FSWebPlayerStatus) {
 }
 - (void)failure:(NSError *)error {
     if (error.code==NSURLErrorCancelled) return;
+    self.pendingPlayback=NO;
     [self.readiness invalidate];self.readiness=nil;
     self.playerStatus=FSWebUnavailable;
 }
@@ -324,12 +328,17 @@ typedef NS_ENUM(NSInteger, FSWebPlayerStatus) {
     NSString *json=[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
     [self.web evaluateJavaScript:[NSString stringWithFormat:@"window.__freesceneControls?.command(%@);",json] completionHandler:nil];
 }
-- (void)togglePlayback:(id)sender { [self sendAction:@"toggle" value:nil]; }
+- (void)requestPlayback {
+    // A provider with its own player selection script manages startup itself.
+    self.pendingPlayback=self.web && !self.selectsPlayer;
+}
+- (void)togglePlayback:(id)sender { self.pendingPlayback=NO;[self sendAction:@"toggle" value:nil]; }
 - (void)skipBack:(id)sender { [self sendAction:@"skip" value:@(-10)]; }
 - (void)skipForward:(id)sender { [self sendAction:@"skip" value:@10]; }
 - (void)seek:(id)sender { [self showControls]; [self sendAction:@"seek" value:@(self.position.doubleValue*[self.playbackState[@"duration"] doubleValue])]; }
 - (void)toggleFullscreen:(id)sender { [self.window toggleFullScreen:nil]; }
 - (void)toggleNative:(id)sender {
+    self.pendingPlayback=NO;
     [self showControls];
     self.nativeControls=!self.nativeControls;[self sendAction:@"native" value:@(self.nativeControls)];
     [self.nativeButton symbol:self.nativeControls ? @"slider.horizontal.3" : @"rectangle.bottomthird.inset.filled" label:fsEnglish ? @"Provider controls / FreeScene controls" : @"Управление провайдера / FreeScene"];
@@ -388,6 +397,14 @@ typedef NS_ENUM(NSInteger, FSWebPlayerStatus) {
     double p=[value[@"position"] doubleValue],d=[value[@"duration"] doubleValue],v=[value[@"volume"] doubleValue];
     if(p<0 || d<0 || d>604800 || p>604800 || v<0 || v>1)return;
     self.playbackState=value;self.lastPlaybackReport=NSProcessInfo.processInfo.systemUptime;
+    if(self.pendingPlayback && (d>0 || [value[@"playing"] boolValue])) {
+        self.pendingPlayback=NO;
+        if([value[@"paused"] boolValue] && ![value[@"ended"] boolValue]) {
+            // Only the frame which reported this video can consume the request.
+            [self.web evaluateJavaScript:@"window.__freesceneControls?.command({action:'playOnce'})"
+                inFrame:message.frameInfo inContentWorld:WKContentWorld.pageWorld completionHandler:nil];
+        }
+    }
     if(d>0)self.position.doubleValue=MIN(1,p/d);
     NSInteger position=(NSInteger)p,duration=(NSInteger)d;
     self.timeLabel.stringValue=[NSString stringWithFormat:@"%ld:%02ld / %ld:%02ld",position/60,position%60,duration/60,duration%60];
@@ -396,6 +413,7 @@ typedef NS_ENUM(NSInteger, FSWebPlayerStatus) {
     [self updatePlaybackControls];
 }
 - (void)stop {
+    self.pendingPlayback=NO;
     [self.watchedClock sample:NO at:NSProcessInfo.processInfo.systemUptime];[self.watchLaunch sample:NO at:NSProcessInfo.processInfo.systemUptime];
     [self.playbackTimer invalidate];self.playbackTimer=nil;
     [self.web.configuration.userContentController removeScriptMessageHandlerForName:@"FreeSceneControls"];

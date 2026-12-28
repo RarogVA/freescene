@@ -14,7 +14,14 @@ class MainActivity : FlutterActivity() {
     private val updates by lazy { AndroidUpdates(this) }
     private val downloadNotifications by lazy { DownloadNotifications(this) }
     private val remoteBack = RemoteBack()
-    private val torrents by lazy { TorrentChannel(this) }
+    private val torrents by lazy {
+        TorrentChannel(this) { event ->
+            flutterEngine?.let {
+                MethodChannel(it.dartExecutor.binaryMessenger, "freescene/android")
+                    .invokeMethod("releasePlaybackStarted", event)
+            }
+        }
+    }
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         // TV remotes otherwise emit both a Flutter key-down and Android popRoute
         // on key-up, dismissing the dialog that the first event just opened.

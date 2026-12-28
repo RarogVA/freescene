@@ -83,12 +83,21 @@
       volume: video.volume, muted: video.muted, seekable: video.seekable.length > 0
     });
   };
+  let mayStart = true;
+  const manualInput = event => { if (event.isTrusted) mayStart = false; };
+  window.addEventListener('pointerdown', manualInput, true);
+  window.addEventListener('keydown', manualInput, true);
   const command = value => {
     if (!enabled || !value || typeof value.action !== 'string') return;
+    if (value.action === 'toggle' || value.action === 'native') mayStart = false;
     if (value.action === 'native') { native = value.value === true; restore(); present(selected); }
     const video = selected;
     if (video && video.isConnected && visible(video)) {
       switch (value.action) {
+        case 'playOnce':
+          if (mayStart && video.paused && !video.ended && video.duration > 0) video.play().catch(() => {});
+          mayStart = false;
+          break;
         case 'toggle': if (video.paused) video.play().catch(() => {}); else video.pause(); break;
         case 'seek': if (Number.isFinite(value.value) && Number.isFinite(video.duration)) video.currentTime = Math.max(0, Math.min(video.duration, value.value)); break;
         case 'skip': if (Number.isFinite(value.value) && Math.abs(value.value) <= 10 && Number.isFinite(video.duration)) video.currentTime = Math.max(0, Math.min(video.duration, video.currentTime + value.value)); break;
@@ -105,7 +114,7 @@
         case 'volume': if (Number.isFinite(value.value)) {video.muted = false; video.volume = Math.max(0, Math.min(1, value.value));} break;
       }
       report();
-    } else forward(value);
+    } else if (value.action !== 'playOnce') forward(value);
   };
   const refresh = () => {
     if (!enabled) return;

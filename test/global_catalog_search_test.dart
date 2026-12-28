@@ -125,7 +125,7 @@ void main() {
       CatalogKind.movies,
     ]);
     expect(controller.error, isNotNull);
-    final retry = controller.loadMore();
+    final retry = controller.retryFailed();
     final game = byKind[CatalogKind.games]!.requests.last;
     expect(game.start, 0);
     game.finish(['1'], next: 4);
@@ -147,6 +147,48 @@ void main() {
     });
     expect(controller.hasMore, isFalse);
   });
+
+  test(
+    'healthy pages advance while another section awaits explicit retry',
+    () async {
+      final repo = _Catalog();
+      final controller = CatalogController(repo, searchGames: false);
+      addTearDown(controller.dispose);
+      final first = controller.browse(search: 'Дюна');
+      repo.requests.singleWhere((r) => r.kind == CatalogKind.movies).finish([
+        'first',
+      ], next: 7);
+      repo.requests
+          .singleWhere((r) => r.kind == CatalogKind.series)
+          .result
+          .completeError(StateError('offline'));
+      await first;
+      expect(controller.hasMore, isTrue);
+      final more = controller.loadMore();
+      expect(repo.requests, hasLength(3));
+      final request = repo.requests.last;
+      expect((request.kind, request.start), (CatalogKind.movies, 7));
+      request.finish(['second']);
+      await more;
+      expect(controller.hasMore, isFalse);
+      expect(controller.error, isNotNull);
+      expect(controller.items.map((t) => t.id), ['first', 'second']);
+      final retry = controller.retryFailed();
+      expect(repo.requests, hasLength(4));
+      expect(
+        (repo.requests.last.kind, repo.requests.last.start),
+        (CatalogKind.series, 0),
+      );
+      repo.requests.last.finish(['restored']);
+      await retry;
+      expect(controller.error, isNull);
+      expect(controller.items.map((t) => t.id), [
+        'first',
+        'second',
+        'restored',
+      ]);
+    },
+  );
 
   testWidgets('a desktop search shows usable cards while other sections load', (
     tester,

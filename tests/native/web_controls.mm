@@ -17,9 +17,11 @@ int main(int argc,char **argv) { @autoreleasepool {
     FSProviderView *view=[[FSProviderView alloc] initWithURL:[NSURL URLWithString:address] frame:window.contentView.bounds player:0 episodes:@[] context:context];
     view.watchedClock=[FSWatchedClock new];view.watchedClock.source=address;view.watchedClock.title=@"fixture-film";
     view.providerName=@"Fixture provider";[window.contentView addSubview:view];[window makeKeyAndOrderFront:nil];
+    [view requestPlayback];
     assert(until(^BOOL{return view.lastPlaybackReport>0 && [view.playbackState[@"duration"] doubleValue]>170;}));
     assert(view.playButton.enabled && view.position.enabled);
-    [view togglePlayback:nil];assert(until(^BOOL{return [view.playbackState[@"playing"] boolValue];}));
+    assert(until(^BOOL{return [view.playbackState[@"playing"] boolValue];}));
+    assert(!view.pendingPlayback);
     // The panel must leave during playback, including when the video lives
     // inside a same-origin or dynamically written iframe.
     assert(!view.toolbar.hidden);
@@ -39,6 +41,7 @@ int main(int argc,char **argv) { @autoreleasepool {
     // A paused player keeps the native panel reachable for resume.
     NSDate *pausedUntil=[NSDate dateWithTimeIntervalSinceNow:3.6];
     while(pausedUntil.timeIntervalSinceNow>0)[NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.02]];
+    assert([view.playbackState[@"paused"] boolValue]);
     assert(!view.toolbar.hidden);
     [view skipBack:nil];assert(until(^BOOL{return [view.playbackState[@"position"] doubleValue]<82;}));
     assert(view.watchedClock.elapsed<10 && !FSWatchedSnapshot()[address]);

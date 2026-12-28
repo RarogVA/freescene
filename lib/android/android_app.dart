@@ -8,6 +8,7 @@ import '../history/watch_history_page.dart';
 import '../history/history_playback.dart';
 import '../catalog/watched.dart';
 import '../catalog/tracker_updates.dart';
+import '../catalog/release_playback.dart';
 
 import 'dart:async';
 import 'dart:io';
@@ -22,6 +23,7 @@ import '../catalog/catalog_controller.dart';
 import '../catalog/catalog_models.dart';
 import '../catalog/title_context_menu.dart';
 import '../catalog/source_seasons.dart';
+import '../catalog/source_results.dart';
 import '../catalog/catalog_filter_dialog.dart';
 import '../catalog/cached_poster.dart';
 import '../catalog/favorites.dart';
@@ -188,6 +190,7 @@ class AndroidApp extends StatefulWidget {
 
 class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
   late final watchHistory = WatchHistoryController(AndroidRuntime.channel);
+  late final releasePlayback = ReleasePlayback(widget.updates);
   final historyPage = GlobalKey<WatchHistoryPageState>();
   late final watched = WatchedController(AndroidRuntime.channel)..refresh();
 
@@ -249,7 +252,7 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
   late final budget = AndroidBudget.forDevice(widget.runtime);
   String screen = 'catalog';
   String? returnTile;
-  int sourceLimit = 8;
+  final expandedSources = <String>{};
   final hiddenSourceProviders = <SourceProvider>{};
   String sourceQuery = '';
   int? sourceSeason, sourceEpisode;
@@ -261,6 +264,7 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
   TrailerResolver? trailerClient;
   final gridScroll = ScrollController();
   final sourcesScroll = ScrollController();
+  final _sourceFilters = GlobalKey();
   bool sourceLoadScheduled = false;
   String? updateOffer;
   String tr(String ru, String en) => preferences.english ? en : ru;
@@ -269,6 +273,13 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.updates?.configure(preferences.providers);
+    if (widget.updates != null) {
+      AndroidRuntime.channel.setMethodCallHandler((call) async {
+        if (call.method == 'releasePlaybackStarted') {
+          releasePlayback.started(call.arguments);
+        }
+      });
+    }
     catalog.addListener(_changed);
     gridScroll.addListener(loadNearEnd);
     sourcesScroll.addListener(scheduleSourceLoad);
@@ -371,7 +382,7 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       watched.refresh();
-      unawaited(widget.updates?.refresh());
+      unawaited(widget.updates?.refresh(force: false));
       if (screen == 'history') watchHistory.refresh();
     }
     if (state == AppLifecycleState.resumed && !modal) {
@@ -385,6 +396,9 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    if (widget.updates != null) {
+      AndroidRuntime.channel.setMethodCallHandler(null);
+    }
     watchHistory.dispose();
     watched.dispose();
     ++playbackEpoch;
@@ -472,7 +486,7 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
   void open(CatalogTitle title) {
     sourceBackTarget = null;
     returnTile = 'title-${title.kind.name}-${title.id}';
-    sourceLimit = 8;
+    expandedSources.clear();
     hiddenSourceProviders.clear();
     sourceQuery = '';
     sourceSeason = sourceEpisode = null;
@@ -551,19 +565,21 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
     if (widget.runtime.tv && screen == 'catalog' && catalog.selected != null) {
       final node = FocusManager.instance.primaryFocus;
       final id = node is RemoteFocusNode ? node.id : null;
-      final rows = filteredSources;
-      final inList = rows.any(
-        (source) =>
-            id == 'source-${source.row.provider.name}-${source.row.id}' ||
-            id == 'update-${source.row.provider.name}-${source.row.id}' ||
-            id == 'watched-${source.row.provider.name}-${source.row.id}',
-      );
+      final rows = sourceRows;
+      final inList = rows.any((row) {
+        final source = row.source;
+        if (source == null) return id == _sourceControl(row);
+        final suffix = '${source.row.provider.name}-${source.row.id}';
+        return id == 'source-$suffix' ||
+            id == 'update-$suffix' ||
+            id == 'watched-$suffix';
+      });
       if (inList && id != sourceBackTarget) {
         final first = rows.firstWhere(
-          (source) => source.canWatch,
+          (row) => row.source?.canWatch ?? true,
           orElse: () => rows.first,
         );
-        sourceBackTarget = 'source-${first.row.provider.name}-${first.row.id}';
+        sourceBackTarget = _sourceControl(first);
         resetSourceScroll();
         remote.restore(sourceBackTarget, fallback: 'source-search');
         return;
@@ -699,13 +715,6 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
     if (mounted) remote.restore(id, fallback: 'detail-back');
   }
 
-  void _acknowledgeSource(CatalogTitle? title, CatalogSource source) {
-    final updates = widget.updates;
-    if (title == null || updates == null) return;
-    final events = updates.pendingEvents(title, source);
-    if (events.isNotEmpty) updates.acknowledge(title, events);
-  }
-
   Widget _sourceCard(CatalogTitle title, CatalogSource source) {
     final english = preferences.english;
     final updates = widget.updates;
@@ -787,14 +796,12 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
         ? 'source-${target.substring('update-'.length)}'
         : target;
     final selectedTitle = historyTitle ?? catalog.selected;
-    var opened = false;
     final identity = watchedIdentity(selectedTitle, source);
     final isSeries = selectedTitle?.kind == CatalogKind.series;
     setState(() => playing = true);
     try {
       if (widget.play != null) {
         await widget.play!(source);
-        opened = true;
       } else {
         final resolved = await widget.repository.resolve(source);
         if (!mounted || epoch != playbackEpoch) return;
@@ -806,16 +813,18 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
         final title =
             selectedTitle?.title(preferences.english) ?? source.row.title;
         if (resolved.row.isTorrent) {
+          final playback = {
+            ...identity,
+            'releaseSession': ?releasePlayback.begin(selectedTitle, source),
+            'history': historyMetadata,
+            'series': isSeries,
+            'playerDark': preferences.appearance == AppAppearance.dark,
+          };
           if (widget.runtime.tv) {
             await const AndroidTorrents().open(
               resolved,
               title: title,
-              playback: {
-                ...identity,
-                'history': historyMetadata,
-                'series': isSeries,
-                'playerDark': preferences.appearance == AppAppearance.dark,
-              },
+              playback: playback,
             );
           } else {
             final id = await const AndroidTorrents().add(resolved);
@@ -823,15 +832,9 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
             await const AndroidTorrents().play(
               id,
               title: title,
-              playback: {
-                ...identity,
-                'history': historyMetadata,
-                'series': isSeries,
-                'playerDark': preferences.appearance == AppAppearance.dark,
-              },
+              playback: playback,
             );
           }
-          opened = true;
           return;
         }
         final playback = await widget.repository.playback(
@@ -857,7 +860,6 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
                 replay?.data['webPlayer'] as int? ?? playback.webPlayer ?? 0,
             'episodes': playback.episodes.map((e) => e.toJson()).toList(),
           });
-          opened = true;
           return;
         }
         final url = playback.url;
@@ -877,12 +879,17 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
           'mimeType': playback.mimeType,
           'referrer': playback.referrer?.toString(),
         });
-        opened = true;
       }
     } catch (_) {
+      if (epoch == playbackEpoch) releasePlayback.cancel();
       if (replay != null) rethrow;
       if (mounted && epoch == playbackEpoch) {
-        setState(() => playing = false);
+        setState(() {
+          playing = false;
+          if (alternativeSourcesKey(source) case final group?) {
+            expandedSources.add(group);
+          }
+        });
         await message(
           tr(
             'Источник недоступен в Android-плеере. Выберите другой источник.',
@@ -891,7 +898,6 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
         );
       }
     } finally {
-      if (opened) _acknowledgeSource(selectedTitle, source);
       if (mounted && epoch == playbackEpoch) {
         setState(() => playing = false);
         remote.restore(restoreTarget, fallback: 'detail-back');
@@ -951,6 +957,7 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
 
   void cancelPlayback() {
     ++playbackEpoch;
+    releasePlayback.cancel();
     widget.repository.cancelPlayback();
     trailerClient?.close();
     trailerClient = null;
@@ -1488,7 +1495,6 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
                       if (detail) {
                         setState(() {
                           sourceQuery = '';
-                          sourceLimit = 8;
                         });
                         resetSourceScroll();
                       } else {
@@ -1805,7 +1811,6 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
         catalog.selected != null ||
         !gridScroll.hasClients ||
         !gridScroll.position.hasContentDimensions ||
-        catalog.error != null ||
         catalog.loading ||
         catalog.loadingMore ||
         !catalog.hasMore) {
@@ -1814,68 +1819,109 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
     if (gridScroll.position.extentAfter < 300) unawaited(catalog.loadMore());
   }
 
-  Widget _catalog() => Column(
-    children: [
-      if (catalog.loading || catalog.loadingMore)
-        LinearProgressIndicator(value: budget.lite ? 0.5 : null),
-      if (catalog.error != null)
-        Padding(
-          padding: const EdgeInsets.all(12),
-          child: Text(
-            tr(
-              'Не удалось загрузить каталог. Нажмите «Обновить», чтобы повторить.',
-              'Could not load catalogue. Use Refresh to retry.',
+  Widget _catalog() {
+    final collection = catalog.queueOnly ? queue : favorites;
+    final listError = catalog.localCollectionOnly && collection.error != null;
+    final failed = catalog.error != null || listError;
+    return Column(
+      children: [
+        if (catalog.loading || catalog.loadingMore)
+          LinearProgressIndicator(value: budget.lite ? 0.5 : null),
+        if (failed)
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    listError
+                        ? tr(
+                            'Не удалось прочитать список.',
+                            'Could not read the list.',
+                          )
+                        : catalog.listingError(preferences.english),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                button(
+                  'catalog-retry',
+                  tr('Повторить', 'Retry'),
+                  catalog.loadingMore || catalog.loading
+                      ? null
+                      : () async {
+                          if (listError) {
+                            await collection.restore();
+                          } else {
+                            await catalog.retryFailed();
+                          }
+                          if (mounted &&
+                              remote.last == 'catalog-retry' &&
+                              catalog.error == null &&
+                              screen == 'catalog' &&
+                              catalog.selected == null) {
+                            final first = catalog.items.firstOrNull;
+                            remote.restore(
+                              first == null
+                                  ? 'search'
+                                  : 'title-${first.kind.name}-${first.id}',
+                            );
+                          }
+                        },
+                ),
+              ],
             ),
           ),
-        ),
-      Expanded(
-        child: catalog.items.isEmpty
-            ? Center(
-                child: Text(
-                  catalog.loading
-                      ? tr('Загрузка…', 'Loading…')
-                      : catalog.localCollectionOnly
-                      ? tr('Список пуст', 'Your list is empty')
-                      : tr('Ничего не найдено', 'Nothing found'),
+        Expanded(
+          child: failed && catalog.items.isEmpty
+              ? const SizedBox.shrink()
+              : catalog.items.isEmpty
+              ? Center(
+                  child: Text(
+                    catalog.loading
+                        ? tr('Загрузка…', 'Loading…')
+                        : catalog.localCollectionOnly
+                        ? tr('Список пуст', 'Your list is empty')
+                        : tr('Ничего не найдено', 'Nothing found'),
+                  ),
+                )
+              : LayoutBuilder(
+                  builder: (context, bounds) {
+                    final columns = widget.runtime.tv
+                        ? (bounds.maxWidth / 160).floor().clamp(3, 6)
+                        : math.max(2, (bounds.maxWidth / 180).floor());
+                    final gap = widget.runtime.tv ? 16.0 : 10.0;
+                    final inset = widget.runtime.tv ? 20.0 : 12.0;
+                    final width =
+                        (bounds.maxWidth - inset * 2 - (columns - 1) * gap) /
+                        columns;
+                    final height = widget.runtime.tv
+                        ? (width * 1.5 + posterCaptionHeight(context)) * .8
+                        : width * 1.85;
+                    return GridView.builder(
+                      key: PageStorageKey('android-grid-${catalog.kind.name}'),
+                      controller: gridScroll,
+                      padding: EdgeInsets.all(inset),
+                      scrollCacheExtent: ScrollCacheExtent.pixels(
+                        height * (budget.lite ? .5 : 2),
+                      ),
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: columns,
+                        mainAxisSpacing: gap,
+                        crossAxisSpacing: gap,
+                        mainAxisExtent: height,
+                      ),
+                      findChildIndexCallback: catalog.globalSearch
+                          ? searchTileIndex(catalog.items)
+                          : null,
+                      itemCount: catalog.items.length,
+                      itemBuilder: (context, i) => _poster(catalog.items[i]),
+                    );
+                  },
                 ),
-              )
-            : LayoutBuilder(
-                builder: (context, bounds) {
-                  final columns = widget.runtime.tv
-                      ? (bounds.maxWidth / 160).floor().clamp(3, 6)
-                      : math.max(2, (bounds.maxWidth / 180).floor());
-                  final gap = widget.runtime.tv ? 16.0 : 10.0;
-                  final inset = widget.runtime.tv ? 20.0 : 12.0;
-                  final width =
-                      (bounds.maxWidth - inset * 2 - (columns - 1) * gap) /
-                      columns;
-                  final height = widget.runtime.tv
-                      ? (width * 1.5 + posterCaptionHeight(context)) * .8
-                      : width * 1.85;
-                  return GridView.builder(
-                    key: PageStorageKey('android-grid-${catalog.kind.name}'),
-                    controller: gridScroll,
-                    padding: EdgeInsets.all(inset),
-                    scrollCacheExtent: ScrollCacheExtent.pixels(
-                      height * (budget.lite ? .5 : 2),
-                    ),
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: columns,
-                      mainAxisSpacing: gap,
-                      crossAxisSpacing: gap,
-                      mainAxisExtent: height,
-                    ),
-                    findChildIndexCallback: catalog.globalSearch
-                        ? searchTileIndex(catalog.items)
-                        : null,
-                    itemCount: catalog.items.length,
-                    itemBuilder: (context, i) => _poster(catalog.items[i]),
-                  );
-                },
-              ),
-      ),
-    ],
-  );
+        ),
+      ],
+    );
+  }
 
   Widget _poster(CatalogTitle title) => RemoteButton(
     key: searchTileKey(title),
@@ -1917,7 +1963,6 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
     }
     setState(() {
       sourceQuery = query.trim();
-      sourceLimit = 8;
     });
     resetSourceScroll();
   }
@@ -2002,7 +2047,6 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
       } else {
         sourceEpisode = choice < 0 ? null : choice;
       }
-      sourceLimit = 8;
     });
     resetSourceScroll();
   }
@@ -2082,7 +2126,6 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
               onPressed: () {
                 setState(() {
                   sourceQuery = '';
-                  sourceLimit = 8;
                 });
                 resetSourceScroll();
                 remote.restore('source-search');
@@ -2101,45 +2144,58 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
     },
   );
 
-  List<CatalogSource> get filteredSources {
-    String normalize(String value) => value.toLowerCase().replaceAll('ё', 'е');
-    final words = normalize(sourceQuery)
-        .split(RegExp(r'\s+'))
-        .where((w) => w.isNotEmpty);
-    final filtered = catalog.sources.where((source) {
-      final text = normalize(
-        [
-          source.row.title,
-          providerDisplayLabel(source.row.provider),
-          source.row.quality,
-          source.audio,
-          source.channel,
-        ].whereType<String>().join(' '),
-      );
-      return !providerIsHidden(source.row.provider) &&
-          !hiddenSourceProviders.contains(source.row.provider) &&
-          words.every(text.contains) &&
-          (sourceSeason == null ||
-              sourceMatchesSeason(source, sourceSeason!)) &&
-          (sourceEpisode == null ||
-              sourceEpisodes(
-                source,
-                season: sourceSeason,
-              ).contains(sourceEpisode));
-    }).toList();
-    final title = catalog.selected;
-    final updates = widget.updates;
-    return title == null || updates == null
-        ? filtered
-        : pendingFirst(
-            filtered,
-            (source) => updates.pendingEvents(title, source),
-          );
+  List<SourceResultRow> get sourceRows => sourceResults(
+    catalog.sources,
+    title: catalog.selected,
+    query: sourceQuery,
+    hiddenProviders: hiddenSourceProviders,
+    season: sourceSeason,
+    episode: sourceEpisode,
+    updates: widget.updates,
+    expanded: expandedSources,
+  ).rows;
+
+  String _sourceControl(SourceResultRow row) {
+    final source = row.source;
+    return source == null
+        ? 'source-expand-${row.key}'
+        : 'source-${source.row.provider.name}-${source.row.id}';
+  }
+
+  Widget _sourceRow(CatalogTitle title, SourceResultRow row) {
+    final source = row.source;
+    return Padding(
+      key: ValueKey(row.key),
+      padding: const EdgeInsets.only(bottom: 8),
+      child: source != null
+          ? _sourceCard(title, source)
+          : button(_sourceControl(row), row.label(preferences.english), () {
+              setState(() {
+                if (!expandedSources.add(row.key)) {
+                  expandedSources.remove(row.key);
+                }
+              });
+              scheduleSourceLoad();
+              remote.restore(_sourceControl(row));
+            }, icon: row.expanded ? Icons.expand_less : Icons.expand_more),
+    );
   }
 
   void resetSourceScroll() {
     if (sourcesScroll.hasClients) sourcesScroll.jumpTo(0);
-    WidgetsBinding.instance.addPostFrameCallback((_) => loadSourcesNearEnd());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !sourcesScroll.hasClients) return;
+      // On a landscape phone the synopsis can fill the viewport. Keep the
+      // results in view after submitting a search or choosing an episode.
+      if (!widget.runtime.tv &&
+          (sourceQuery.isNotEmpty ||
+              sourceSeason != null ||
+              sourceEpisode != null)) {
+        final filters = _sourceFilters.currentContext;
+        if (filters != null) Scrollable.ensureVisible(filters);
+      }
+      loadSourcesNearEnd();
+    });
   }
 
   void scheduleSourceLoad() {
@@ -2167,11 +2223,6 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
         sourcesScroll.position.extentAfter > 450) {
       return;
     }
-    if (sourceLimit < filteredSources.length) {
-      setState(() => sourceLimit += 8);
-      WidgetsBinding.instance.addPostFrameCallback((_) => loadSourcesNearEnd());
-      return;
-    }
     for (final entry in catalog.providerStates.entries.toList()) {
       if (!providerIsHidden(entry.key) &&
           !hiddenSourceProviders.contains(entry.key) &&
@@ -2185,188 +2236,201 @@ class _AndroidAppState extends State<AndroidApp> with WidgetsBindingObserver {
 
   Widget _details() {
     final title = catalog.selected!;
-    final visible = filteredSources.take(sourceLimit).toList();
+    final rows = sourceRows;
+    // Keep focused controls attached to their source when another provider
+    // returns or a group of alternatives is expanded.
+    final indices = {
+      for (var i = 0; i < rows.length; i++) ValueKey(rows[i].key): i,
+    };
+    final header = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (widget.runtime.tv)
+          TvEntrance(
+            key: ValueKey('hero-${title.kind.name}-${title.id}'),
+            child: TvDetailHero(
+              title: title,
+              english: preferences.english,
+              cache: widget.posterCache,
+              focus: remote,
+              trailer: title.trailer == null
+                  ? null
+                  : button(
+                      'trailer',
+                      tr('Трейлер', 'Trailer'),
+                      () => unawaited(watchTrailer(title)),
+                      icon: Icons.play_circle_outline_rounded,
+                    ),
+            ),
+          )
+        else
+          LayoutBuilder(
+            builder: (context, bounds) {
+              final description = Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title.title(preferences.english),
+                    style: const TextStyle(
+                      fontSize: 28,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    [
+                      if (title.year != null) '${title.year}',
+                      if (title.rating != null)
+                        '★ ${title.rating!.toStringAsFixed(1)}',
+                      ?title.genreLabel(preferences.english),
+                    ].join(' · '),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    title.synopsis(preferences.english).isEmpty &&
+                            preferences.english
+                        ? 'No English description available'
+                        : title.synopsis(preferences.english),
+                  ),
+                  if (title.trailer != null) ...[
+                    const SizedBox(height: 12),
+                    button(
+                      'trailer',
+                      tr('Трейлер', 'Trailer'),
+                      () => unawaited(watchTrailer(title)),
+                      icon: Icons.movie_outlined,
+                    ),
+                  ],
+                ],
+              );
+              if (title.poster == null || bounds.maxWidth < 480) {
+                return description;
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 150,
+                    height: 225,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(14),
+                      child: CachedPoster(
+                        uri: title.poster!,
+                        fallback: title.posterFallback,
+                        cache: widget.posterCache,
+                        decodeWidth: budget.posterWidth,
+                        placeholder: const Icon(Icons.movie_outlined),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 24),
+                  Expanded(child: description),
+                ],
+              );
+            },
+          ),
+        const SizedBox(height: 20),
+        if (widget.runtime.tv) ...[
+          Text(
+            tr('Варианты просмотра', 'Ways to watch'),
+            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 12),
+        ],
+        Wrap(
+          key: _sourceFilters,
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final provider in catalog.providerStates.keys)
+              if (!providerIsHidden(provider))
+                button(
+                  'source-provider-${provider.name}',
+                  providerDisplayLabel(provider),
+                  () {
+                    setState(() {
+                      if (!hiddenSourceProviders.add(provider)) {
+                        hiddenSourceProviders.remove(provider);
+                      }
+                    });
+                    scheduleSourceLoad();
+                  },
+                  selected: !hiddenSourceProviders.contains(provider),
+                ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        if (rows.isEmpty && !catalog.sourcesLoading)
+          Text(
+            tr(
+              sourceQuery.isEmpty
+                  ? 'Доступных источников пока нет. Можно повторить поиск или вернуться.'
+                  : 'По запросу ничего не найдено.',
+              sourceQuery.isEmpty
+                  ? 'No sources yet. Retry or go back.'
+                  : 'No matching results.',
+            ),
+          ),
+      ],
+    );
+    final retries = Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final entry in catalog.providerStates.entries)
+          if (!providerIsHidden(entry.key) &&
+              !hiddenSourceProviders.contains(entry.key) &&
+              entry.value.error != null)
+            button(
+              'more-${entry.key.name}',
+              '${tr('Повторить', 'Retry')} · ${providerDisplayLabel(entry.key)}',
+              () async {
+                await catalog.loadMoreSources(entry.key);
+                if (mounted &&
+                    catalog.selected?.id == title.id &&
+                    remote.last == 'more-${entry.key.name}') {
+                  final row = rows.lastOrNull;
+                  remote.restore(
+                    row == null
+                        ? 'source-provider-${entry.key.name}'
+                        : _sourceControl(row),
+                    fallback: 'detail-back',
+                  );
+                }
+              },
+            ),
+      ],
+    );
     return Column(
       children: [
         if (catalog.sourcesLoading || catalog.detailsLoading || playing)
           LinearProgressIndicator(value: budget.lite ? 0.5 : null),
         Expanded(
-          child: SingleChildScrollView(
+          child: CustomScrollView(
             key: ValueKey('sources-${title.kind.name}-${title.id}'),
             controller: sourcesScroll,
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (widget.runtime.tv)
-                  TvEntrance(
-                    key: ValueKey('hero-${title.kind.name}-${title.id}'),
-                    child: TvDetailHero(
-                      title: title,
-                      english: preferences.english,
-                      cache: widget.posterCache,
-                      focus: remote,
-                      trailer: title.trailer == null
-                          ? null
-                          : button(
-                              'trailer',
-                              tr('Трейлер', 'Trailer'),
-                              () => unawaited(watchTrailer(title)),
-                              icon: Icons.play_circle_outline_rounded,
-                            ),
-                    ),
-                  )
-                else
-                  LayoutBuilder(
-                    builder: (context, bounds) {
-                      final description = Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            title.title(preferences.english),
-                            style: const TextStyle(
-                              fontSize: 28,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          Text(
-                            [
-                              if (title.year != null) '${title.year}',
-                              if (title.rating != null)
-                                '★ ${title.rating!.toStringAsFixed(1)}',
-                              ?title.genreLabel(preferences.english),
-                            ].join(' · '),
-                          ),
-                          const SizedBox(height: 16),
-                          Text(
-                            title.synopsis(preferences.english).isEmpty &&
-                                    preferences.english
-                                ? 'No English description available'
-                                : title.synopsis(preferences.english),
-                          ),
-                          if (title.trailer != null) ...[
-                            const SizedBox(height: 12),
-                            button(
-                              'trailer',
-                              tr('Трейлер', 'Trailer'),
-                              () => unawaited(watchTrailer(title)),
-                              icon: Icons.movie_outlined,
-                            ),
-                          ],
-                        ],
-                      );
-                      if (title.poster == null || bounds.maxWidth < 480) {
-                        return description;
-                      }
-                      return Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          SizedBox(
-                            width: 150,
-                            height: 225,
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(14),
-                              child: CachedPoster(
-                                uri: title.poster!,
-                                fallback: title.posterFallback,
-                                cache: widget.posterCache,
-                                decodeWidth: budget.posterWidth,
-                                placeholder: const Icon(Icons.movie_outlined),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 24),
-                          Expanded(child: description),
-                        ],
-                      );
-                    },
-                  ),
-                const SizedBox(height: 20),
-                if (widget.runtime.tv) ...[
-                  Text(
-                    tr('Варианты просмотра', 'Ways to watch'),
-                    style: const TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final provider in catalog.providerStates.keys)
-                      if (!providerIsHidden(provider))
-                        button(
-                          'source-provider-${provider.name}',
-                          providerDisplayLabel(provider),
-                          () {
-                            setState(() {
-                              if (!hiddenSourceProviders.add(provider)) {
-                                hiddenSourceProviders.remove(provider);
-                              }
-                              sourceLimit = 8;
-                            });
-                            WidgetsBinding.instance.addPostFrameCallback(
-                              (_) => loadSourcesNearEnd(),
-                            );
-                          },
-                          selected: !hiddenSourceProviders.contains(provider),
-                        ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                if (visible.isEmpty && !catalog.sourcesLoading)
-                  Text(
-                    tr(
-                      sourceQuery.isEmpty
-                          ? 'Доступных источников пока нет. Можно повторить поиск или вернуться.'
-                          : 'По запросу ничего не найдено.',
-                      sourceQuery.isEmpty
-                          ? 'No sources yet. Retry or go back.'
-                          : 'No matching results.',
-                    ),
-                  ),
-                for (final source in visible)
-                  Padding(
-                    key: ValueKey(
-                      'source-row-${source.row.provider.name}-${source.row.id}',
-                    ),
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: _sourceCard(title, source),
-                  ),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final entry in catalog.providerStates.entries)
-                      if (!providerIsHidden(entry.key) &&
-                          !hiddenSourceProviders.contains(entry.key) &&
-                          entry.value.error != null)
-                        button(
-                          'more-${entry.key.name}',
-                          '${tr('Повторить', 'Retry')} · ${providerDisplayLabel(entry.key)}',
-                          () async {
-                            await catalog.loadMoreSources(entry.key);
-                            if (mounted &&
-                                catalog.selected?.id == title.id &&
-                                remote.last == 'more-${entry.key.name}') {
-                              final source = visible.lastOrNull;
-                              remote.restore(
-                                source == null
-                                    ? 'source-provider-${entry.key.name}'
-                                    : 'source-${source.row.provider.name}-${source.row.id}',
-                                fallback: 'detail-back',
-                              );
-                            }
-                          },
-                        ),
-                  ],
-                ),
-              ],
+            // Mount neighbours ahead of D-pad focus changes on TV.
+            scrollCacheExtent: ScrollCacheExtent.pixels(
+              widget.runtime.tv ? 520 : 300,
             ),
+            slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                sliver: SliverToBoxAdapter(child: header),
+              ),
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                sliver: SliverList.builder(
+                  itemCount: rows.length,
+                  findChildIndexCallback: (key) => indices[key],
+                  itemBuilder: (_, i) => _sourceRow(title, rows[i]),
+                ),
+              ),
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                sliver: SliverToBoxAdapter(child: retries),
+              ),
+            ],
           ),
         ),
       ],

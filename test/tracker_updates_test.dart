@@ -38,6 +38,7 @@ CatalogSource release(
 class Tracker extends DemoCatalog {
   List<CatalogSource> rows = [];
   bool offline = false;
+  int requests = 0;
   Set<SourceProvider> disabled = {};
   @override
   List<SourceProvider> providers(CatalogTitle title) => [tracker, mirror];
@@ -47,6 +48,7 @@ class Tracker extends DemoCatalog {
     SourceProvider provider, {
     int start = 0,
   }) async {
+    requests++;
     if (offline || disabled.contains(provider)) {
       throw const SocketException('offline');
     }
@@ -76,6 +78,95 @@ void main() {
       const ProviderDescriptor(tracker, 'Tracker', torrentTracker: true),
       const ProviderDescriptor(mirror, 'Mirror', torrentTracker: true),
     ]),
+  );
+
+  testWidgets('a failed tracker retries without rescanning a healthy one', (
+    tester,
+  ) async {
+    final favorites = FavoritesController(), queue = FavoritesController();
+    await favorites.toggle(series);
+    final repo = Tracker()..disabled = {mirror};
+    final updates =
+        TrackerUpdates(repo, favorites, queue, now: tester.binding.clock.now)
+          ..configure({tracker, mirror})
+          ..sync();
+    await tester.pump();
+    expect(repo.requests, 2);
+    await tester.pump(const Duration(minutes: 4));
+    await updates.refresh(force: false);
+    expect(repo.requests, 2);
+    repo.disabled.clear();
+    await tester.pump(const Duration(minutes: 1));
+    expect(repo.requests, 3);
+    await tester.pump(const Duration(minutes: 10));
+    expect(repo.requests, 4);
+    updates.dispose();
+  });
+
+  test(
+    'foreground refresh skips fresh pairs and new titles scan immediately',
+    () async {
+      var now = DateTime.utc(2026, 1, 1);
+      final favorites = FavoritesController(), queue = FavoritesController();
+      await favorites.toggle(film);
+      final repo = Tracker();
+      final updates = TrackerUpdates(repo, favorites, queue, now: () => now)
+        ..configure({tracker})
+        ..sync();
+      addTearDown(updates.dispose);
+      Future<void> resume() => updates.refresh(force: false);
+      await resume();
+      await resume();
+      expect(repo.requests, 1);
+      await queue.toggle(series);
+      updates.sync();
+      await resume();
+      expect(repo.requests, 2);
+      now = now.add(const Duration(minutes: 15));
+      await resume();
+      expect(
+        repo.requests,
+        3,
+        reason: 'Series remain current regardless of first airing',
+      );
+      updates.configure({tracker, mirror});
+      await resume();
+      expect(repo.requests, 5);
+      await updates.refresh();
+      expect(repo.requests, 9);
+      now = now.add(const Duration(hours: 6));
+      await resume();
+      expect(repo.requests, 13);
+    },
+  );
+
+  test(
+    '100 baseline titles produce no badge events and changes are batched',
+    () async {
+      final favorites = FavoritesController(), queue = FavoritesController();
+      for (var i = 0; i < 100; i++) {
+        await favorites.toggle(
+          CatalogTitle(id: '$i', kind: CatalogKind.movies, name: 'Фильм'),
+        );
+      }
+      final repo = Tracker();
+      final updates = monitor(repo, favorites, queue);
+      addTearDown(updates.dispose);
+      var events = 0;
+      updates.addListener(() => events++);
+      await updates.refresh();
+      expect(repo.requests, 100);
+      expect(events, 0);
+      await updates.refresh(force: false);
+      expect(repo.requests, 100);
+      repo.rows = [release('Фильм')];
+      await updates.refresh();
+      expect(events, 4);
+      expect(
+        updates.label(favorites.titles.last, false),
+        'Фильм появился на трекерах',
+      );
+    },
   );
 
   test('first scan, offline, in-place episode updates and persisted acknowledgements', () async {

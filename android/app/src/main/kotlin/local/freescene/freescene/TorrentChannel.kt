@@ -2,16 +2,39 @@ package local.freescene.freescene
 
 import android.app.Activity
 import android.content.Intent
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.ResultReceiver
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import org.json.JSONObject
 import java.util.concurrent.Executors
 
-class TorrentChannel(private val activity: Activity) {
+class TorrentChannel(
+    private val activity: Activity,
+    private val playbackStarted: (Map<String, String>) -> Unit = {}
+) {
     private var picker: MethodChannel.Result? = null
     private fun reply(result: MethodChannel.Result): (Result<JSONObject>) -> Unit = { value ->
         value.onSuccess { result.success(TorrentEngine.map(it)) }
             .onFailure { result.error("torrent", it.message ?: "Ошибка загрузки", null) }
+    }
+    internal fun playerIntent(call: MethodCall, id: String): Intent {
+        val intent = Intent(activity, PlayerActivity::class.java).putExtra("torrentId", id)
+            .putExtra("title", call.argument<String>("title"))
+            .putExtra("history", JSONObject(call.argument<Map<String, Any?>>("history") ?: emptyMap<String, Any?>()).toString())
+            .putExtra("watchedSource", call.argument<String>("watchedSource"))
+            .putExtra("watchedTitle", call.argument<String>("watchedTitle"))
+            .putExtra("series", call.argument<Boolean>("series") ?: false)
+        val session = call.argument<String>("releaseSession") ?: return intent
+        return intent.putExtra("releaseStarted", object : ResultReceiver(Handler(Looper.getMainLooper())) {
+            override fun onReceiveResult(resultCode: Int, resultData: Bundle?) {
+                val file = resultData?.getString("file") ?: return
+                if (activity.isFinishing || activity.isDestroyed) return
+                playbackStarted(mapOf("session" to session, "file" to file))
+            }
+        })
     }
     fun call(call: MethodCall, result: MethodChannel.Result) {
         try {
@@ -54,13 +77,7 @@ class TorrentChannel(private val activity: Activity) {
                                 result.success(null)
                             } else try {
                                 PlayerColors.configure(activity, call.argument<Boolean>("playerDark") != false)
-                                activity.startActivity(Intent(activity, PlayerActivity::class.java).putExtra("torrentId", id)
-                                    .putExtra("playbackSession", session)
-                                    .putExtra("title", call.argument<String>("title"))
-                                .putExtra("history", JSONObject(call.argument<Map<String, Any?>>("history") ?: emptyMap<String, Any?>()).toString())
-                                .putExtra("watchedSource", call.argument<String>("watchedSource"))
-                                .putExtra("watchedTitle", call.argument<String>("watchedTitle"))
-                                .putExtra("series", call.argument<Boolean>("series") ?: false))
+                                activity.startActivity(playerIntent(call, id).putExtra("playbackSession", session))
                                 result.success(null)
                             } catch (failure: Exception) {
                                 TorrentEngine.submit(activity, JSONObject().put("method", "closeStream").put("id", id).put("playbackSession", session))
@@ -85,12 +102,7 @@ class TorrentChannel(private val activity: Activity) {
                     require(TorrentPolicy.id(id))
                     TorrentService.start(activity)
                     PlayerColors.configure(activity, call.argument<Boolean>("playerDark") != false)
-                                activity.startActivity(Intent(activity, PlayerActivity::class.java).putExtra("torrentId", id)
-                        .putExtra("title", call.argument<String>("title"))
-                                .putExtra("history", JSONObject(call.argument<Map<String, Any?>>("history") ?: emptyMap<String, Any?>()).toString())
-                                .putExtra("watchedSource", call.argument<String>("watchedSource"))
-                                .putExtra("watchedTitle", call.argument<String>("watchedTitle"))
-                                .putExtra("series", call.argument<Boolean>("series") ?: false))
+                    activity.startActivity(playerIntent(call, checkNotNull(id)))
                     result.success(null)
                 }
                 "torrentCommand" -> {

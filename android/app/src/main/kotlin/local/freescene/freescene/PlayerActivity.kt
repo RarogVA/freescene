@@ -10,6 +10,7 @@ import android.view.ViewGroup
 import org.json.JSONObject
 import android.app.ActivityManager
 import android.os.Bundle
+import android.os.ResultReceiver
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -28,6 +29,20 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+
+/** ExoPlayer can render a preview frame before playback or start the clock first. */
+internal class ReleaseStart(private val file: String, private val target: ResultReceiver) {
+    private var rendered = false
+    private var sent = false
+    fun sample(playing: Boolean, firstFrame: Boolean = false) {
+        if (sent) return
+        rendered = rendered || firstFrame
+        if (playing && rendered) {
+            sent = true
+            target.send(0, Bundle().apply { putString("file", file) })
+        }
+    }
+}
 
 /** One platform-decoded player, released whenever the activity is stopped. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -199,7 +214,9 @@ open class PlayerActivity : Activity() {
         if (reset) { position = 0; playing = true }
         player?.release(); player = null; view.player = null; playbackReady = false
         status.text = getString(R.string.player_buffering)
-        request("stream", JSONObject().put("file", fileIndex)) { result ->
+        val requested = fileIndex
+        request("stream", JSONObject().put("file", requested)) { result ->
+            if (requested != fileIndex) return@request
             preparing = false
             if (stopped || isFinishing) return@request
             result.onSuccess { playMedia(it.getString("url"), "torrent:$torrentId:$fileIndex") }
@@ -464,6 +481,10 @@ open class PlayerActivity : Activity() {
             http.setDefaultRequestProperties(mapOf("Referer" to it))
         }
         audioWarning = null
+        @Suppress("DEPRECATION")
+        val release = intent.getParcelableExtra<ResultReceiver>("releaseStarted")?.let { receiver ->
+            videos.find { it.optInt("index") == fileIndex }?.let { ReleaseStart(it.optString("name"), receiver) }
+        }
         val dataSources = DefaultDataSource.Factory(this, http)
         player = ExoPlayer.Builder(this, PlayerAudio.renderers(this)).setLoadControl(load)
             .setMediaSourceFactory(
@@ -474,7 +495,11 @@ open class PlayerActivity : Activity() {
                 if (lowRam) it.trackSelectionParameters = it.trackSelectionParameters.buildUpon()
                     .setMaxVideoSize(1920, 1080).build()
                 it.addListener(object : Player.Listener {
-                    override fun onIsPlayingChanged(isPlaying: Boolean) { watchedClock.sample(isPlaying); watchLaunch.sample(isPlaying) }
+                    override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        watchedClock.sample(isPlaying)
+                        watchLaunch.sample(isPlaying)
+                        if (player === it && !stopped && !isFinishing) release?.sample(isPlaying)
+                    }
                     override fun onTracksChanged(tracks: Tracks) {
                         audioPreference.apply(it)
                         audioWarning = PlayerAudio.warning(tracks, resources.configuration.locales[0].language == "ru")
@@ -507,6 +532,7 @@ open class PlayerActivity : Activity() {
                         android.util.Log.i("FreeScenePlayback", "loadError=${error.javaClass.simpleName} bytes=${loadEventInfo.bytesLoaded} durationMs=${loadEventInfo.loadDurationMs} positionMs=${it.currentPosition} canceled=$wasCanceled")
                     }
                     override fun onRenderedFirstFrame(eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
+                        if (player === it && !stopped && !isFinishing) release?.sample(it.isPlaying, firstFrame = true)
                         android.util.Log.i("FreeScenePlayback", "firstFrame positionMs=${it.currentPosition}")
                     }
                     override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {

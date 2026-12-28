@@ -40,9 +40,14 @@ class _SourceLinkDialogState extends State<SourceLinkDialog> {
     try {
       final page = await catalog.fromLink(activeLink, start: append ? next : 0);
       if (!mounted) return;
-      final seen = sources.map((s) => s.row.id).toSet();
+      (SourceProvider, String) identity(CatalogSource source) =>
+          (source.row.provider, source.row.id);
+      final seen = sources.map(identity).toSet();
       setState(() {
-        sources = [...sources, ...page.items.where((s) => seen.add(s.row.id))];
+        sources = [
+          ...sources,
+          ...page.items.where((s) => seen.add(identity(s))),
+        ];
         next = page.next;
         more = page.hasMore;
         loaded = true;

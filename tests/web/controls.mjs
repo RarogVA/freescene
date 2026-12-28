@@ -47,7 +47,7 @@ try {
     await send('Page.navigate',{url:`http://127.0.0.1:${port}${route}`});
     await until('window.reports?.at(-1)?.duration===180');
     assert.equal(await evaluate('window.reports.at(-1).paused'),true);
-    await command('toggle');await until('window.reports.at(-1)?.playing===true');
+    await command(route==='/direct'?'playOnce':'toggle');await until('window.reports.at(-1)?.playing===true');
     if(route==='/direct') {
       await evaluate(`Object.defineProperty(document.querySelector('video'),'readyState',{get:()=>2,configurable:true})`);
       await new Promise(r=>setTimeout(r,1500));
@@ -56,6 +56,9 @@ try {
     }
     await command('seek',120);await until('window.reports.at(-1)?.position>=120');
     await command('toggle');await until('window.reports.at(-1)?.paused===true');
+    await command('playOnce');
+    await new Promise(r=>setTimeout(r,600));
+    assert.equal(await evaluate('window.reports.at(-1).paused'),true,'Late play must respect manual pause');
     await command('skip',-10);await until('window.reports.at(-1)?.position<112');
     await command('volume',.25);await until('window.reports.at(-1)?.volume===.25');
     await command('mute');await until('window.reports.at(-1)?.muted===true');

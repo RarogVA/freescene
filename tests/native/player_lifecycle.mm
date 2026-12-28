@@ -114,6 +114,7 @@ int main() { @autoreleasepool {
     // Returning from another Space must inspect the current page before timeout.
     FSProviderView *provider=[[FSProviderView alloc] initWithFrame:NSZeroRect];
     FSReadinessWebSpy *web=[FSReadinessWebSpy new];provider.web=(WKWebView *)web;provider.selectsPlayer=YES;
+    [provider requestPlayback];assert(!provider.pendingPlayback);
     provider.loadingCover=[NSView new];provider.message=[NSTextField labelWithString:@"Loading"];
     provider.loadStarted=NSDate.timeIntervalSinceReferenceDate-60;
     [provider inspectPlayer];assert(web.inspection && provider.inspectingPlayer);
@@ -131,7 +132,8 @@ int main() { @autoreleasepool {
     for(NSNumber *state in @[@(WKFullscreenStateNotInFullscreen),@(WKFullscreenStateEnteringFullscreen),@(WKFullscreenStateInFullscreen),@(WKFullscreenStateExitingFullscreen)]) {
         FSClosingWebSpy *closing=[FSClosingWebSpy new];closing.events=[NSMutableArray new];closing.fullscreenState=(WKFullscreenState)state.integerValue;
         provider.web=(WKWebView *)closing;NSUInteger before=provider.loadGeneration;
-        [provider stop];assert(!provider.web && provider.loadGeneration==before+1);
+        provider.selectsPlayer=NO;[provider requestPlayback];assert(provider.pendingPlayback);
+        [provider stop];assert(!provider.pendingPlayback && !provider.web && provider.loadGeneration==before+1);
         if(state.integerValue==WKFullscreenStateNotInFullscreen) {
             assert(([closing.events isEqual:@[@"stop",@"clear",@"detach"]]));
         } else {
@@ -156,6 +158,18 @@ int main() { @autoreleasepool {
     NSString *first=@"1111111111111111111111111111111111111111",*second=@"2222222222222222222222222222222222222222";
     for(NSString *hash in @[first,second])command(engine,@{@"method":@"add",@"source":[@"magnet:?xt=urn:btih:" stringByAppendingString:hash]});
     FSPlayer *player=[FSPlayer alloc];player.video=[FSVideoView new];player.taskID=first;player.currentFile=0;
+    __block int started=0;
+    player.releaseStarted=^(NSString *file){assert([file isEqual:@"S01E01.mkv"]);++started;};
+    player.mediaTitle=@"S01E01.mkv";
+    [player reportReleaseAt:100 videoOutput:YES];
+    player.location=@"fixture";
+    [player reportReleaseAt:0 videoOutput:YES];
+    [player reportReleaseAt:100 videoOutput:NO];
+    player.userPaused=YES;[player reportReleaseAt:150 videoOutput:YES];
+    assert(started==0);
+    player.userPaused=NO;[player reportReleaseAt:250 videoOutput:YES];
+    [player reportReleaseAt:500 videoOutput:YES];
+    assert(started==1);
     __block int changes=0,closes=0;
     player.fileRequested=^(NSString *task,NSInteger index,NSString *name){assert([task isEqual:first] && index==1);++changes;};
     NSMenuItem *item=[[NSMenuItem alloc] initWithTitle:@"Episode 2" action:nil keyEquivalent:@""];item.tag=1;item.representedObject=@"Episode 2";
@@ -169,6 +183,7 @@ int main() { @autoreleasepool {
     NSUInteger generation=player.requestGeneration;
     [player windowWillClose:[NSNotification notificationWithName:NSWindowWillCloseNotification object:nil]];
     assert(!player.taskID && player.requestGeneration==generation+1 && closes==1);
+    assert(!player.releaseStarted);
     assert(!player.videoSelection && pickerReplies==1);[pending finish:@1];assert(pickerReplies==1);
     [player windowWillClose:[NSNotification notificationWithName:NSWindowWillCloseNotification object:nil]];assert(closes==1);
     NSArray *tasks=command(engine,@{@"method":@"status"})[@"tasks"];

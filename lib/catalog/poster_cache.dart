@@ -40,7 +40,11 @@ class PosterDiskCache {
   final _waiting = Queue<Completer<void>>();
   int _active = 0;
   bool _closed = false;
-  Future<void> _pruning = Future.value();
+  Timer? _pruneTimer;
+  Set<String>? _writtenDuringPrune;
+  static final _imageName = RegExp(r'^[a-f0-9]{64}-[0-9]+\.image$');
+  static final _manifestName = RegExp(r'^[a-f0-9]{64}\.json$');
+  static final _partialName = RegExp(r'^[a-f0-9]{64}.*\.part$');
   static String _key(Uri uri) =>
       sha256.convert(utf8.encode(uri.toString())).toString();
   static bool _allowed(Uri uri) =>
@@ -66,12 +70,14 @@ class PosterDiskCache {
       final raw = await File('${directory.path}/$key.json').readAsString();
       if (raw.length > 8192) return null;
       final meta = jsonDecode(raw);
-      if (meta is! Map<String, dynamic> ||
-          meta['file'] is! String ||
-          !RegExp('^$key-[0-9]+\\.image\$').hasMatch(meta['file'] as String)) {
+      if (meta is! Map<String, dynamic>) return null;
+      final name = meta['file'];
+      if (name is! String ||
+          !name.startsWith('$key-') ||
+          !_imageName.hasMatch(name)) {
         return null;
       }
-      final file = File('${directory.path}/${meta['file']}');
+      final file = File('${directory.path}/$name');
       final length = await file.length();
       if (length == 0 || length > maxImageBytes) return null;
       final handle = await file.open();
@@ -218,7 +224,12 @@ class PosterDiskCache {
           'modified': response.headers.value(HttpHeaders.lastModifiedHeader),
         });
         _retryAfter.remove(key);
-        _pruning = _pruning.then((_) => _prune()).catchError((_) {});
+        final changed = _writtenDuringPrune;
+        if (changed == null) {
+          _schedulePrune();
+        } else {
+          changed.add(key);
+        }
         return file;
       })().timeout(const Duration(seconds: 20));
     } catch (_) {
@@ -277,47 +288,80 @@ class PosterDiskCache {
     _retryAfter.remove(key);
   }
 
-  Future<void> _prune() async {
-    final images = <({File file, FileStat stat})>[];
-    final manifests = <String, String>{};
-    await for (final entity in directory.list()) {
+  // Batch a grid of posters without postponing eviction indefinitely while
+  // scrolling. Writes during a scan share one follow-up scan.
+  void _schedulePrune() {
+    if (_closed) return;
+    _pruneTimer ??= Timer(const Duration(milliseconds: 200), () async {
+      _pruneTimer = null;
+      final changed = _writtenDuringPrune = <String>{};
+      try {
+        await _prune(changed);
+      } on IOException {
+        // The cache directory may have been cleared during the scan.
+      } finally {
+        _writtenDuringPrune = null;
+        if (changed.isNotEmpty) _schedulePrune();
+      }
+    });
+  }
+
+  Future<void> _prune(Set<String> changed) async {
+    bool busy(String key) =>
+        changed.contains(key) ||
+        _pending.containsKey(key) ||
+        _refreshing.containsKey(key);
+    final images = <({File file, String name, FileStat stat})>[];
+    final current = <String>{};
+    await for (final entity in directory.list(followLinks: false)) {
+      if (_closed) return;
       if (entity is! File) continue;
       final name = entity.uri.pathSegments.last;
-      if (RegExp(r'^[a-f0-9]{64}\.json$').hasMatch(name)) {
-        final key = name.substring(0, 64);
-        final entry = await _read(key);
-        if (entry != null) {
-          manifests[key] = entry.file.path;
-        } else if (!_pending.containsKey(key) &&
-            !_refreshing.containsKey(key)) {
+      try {
+        if (_manifestName.hasMatch(name)) {
+          final key = name.substring(0, 64);
+          final entry = await _read(key);
+          if (entry != null) {
+            current.add(entry.meta['file'] as String);
+          } else if (!busy(key)) {
+            await entity.delete();
+          }
+        } else if (_imageName.hasMatch(name)) {
+          final stat = await entity.stat();
+          if (stat.type == FileSystemEntityType.file) {
+            images.add((file: entity, name: name, stat: stat));
+          }
+        } else if (_partialName.hasMatch(name) &&
+            DateTime.now().difference(await entity.lastModified()) >
+                const Duration(days: 1)) {
           await entity.delete();
         }
-      } else if (RegExp(r'^[a-f0-9]{64}-[0-9]+\.image$').hasMatch(name)) {
-        images.add((file: entity, stat: await entity.stat()));
-      } else if (RegExp(r'^[a-f0-9]{64}.*\.part$').hasMatch(name) &&
-          DateTime.now().difference(await entity.lastModified()) >
-              const Duration(days: 1)) {
-        await entity.delete();
+      } on IOException {
+        // A concurrent rename of a .part file must not abort the whole scan.
       }
     }
-    images.sort((a, b) => a.stat.modified.compareTo(b.stat.modified));
+    // Discard orphaned versions before evicting any usable poster.
+    images.sort((a, b) {
+      final aCurrent = current.contains(a.name);
+      final bCurrent = current.contains(b.name);
+      if (aCurrent != bCurrent) return aCurrent ? 1 : -1;
+      return a.stat.modified.compareTo(b.stat.modified);
+    });
     var bytes = images.fold<int>(0, (sum, e) => sum + e.stat.size),
         count = images.length;
     for (final entry in images) {
-      final key = entry.file.uri.pathSegments.last.split('-').first;
-      if (_pending.containsKey(key) || _refreshing.containsKey(key)) continue;
-      if (bytes <= maxBytes &&
-          count <= maxEntries &&
-          manifests[key] == entry.file.path) {
-        continue;
-      }
+      if (_closed) return;
+      final key = entry.name.substring(0, 64);
+      if (busy(key)) continue;
+      final inUse = current.contains(entry.name);
+      if (inUse && bytes <= maxBytes && count <= maxEntries) break;
       try {
+        if (inUse) {
+          await File('${directory.path}/$key.json').delete();
+        }
         await entry.file.delete();
         bytes -= entry.stat.size;
         --count;
-        if (manifests[key] == entry.file.path) {
-          await File('${directory.path}/$key.json').delete();
-        }
       } on IOException {
         /* Concurrent use. */
       }
@@ -326,6 +370,7 @@ class PosterDiskCache {
 
   void close() {
     _closed = true;
+    _pruneTimer?.cancel();
     _client.close(force: true);
   }
 }

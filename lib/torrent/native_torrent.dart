@@ -96,7 +96,10 @@ class TorrentController extends ChangeNotifier {
   final Map<String, NotificationGate> _gates = {};
   final Map<String, String> _phases = {};
   Timer? _timer;
-  bool _refreshing = false, _disposed = false, _stopping = false;
+  bool _started = false,
+      _refreshing = false,
+      _disposed = false,
+      _stopping = false;
   List<TorrentTask> tasks = [];
   Map<String, dynamic> limits = {'download': 0, 'upload': 0, 'active': 3};
   String? error;
@@ -158,7 +161,7 @@ class TorrentController extends ChangeNotifier {
     StreamQuality quality,
   ) async {
     (await _downloads()).add(video, title, quality);
-    await refresh();
+    await _refreshAfterCommand();
   }
 
   Future<void> watchProvider({
@@ -209,6 +212,7 @@ class TorrentController extends ChangeNotifier {
     Map<String, String> identity = const {},
     Map<String, Object?> history = const {},
     int? fileIndex,
+    String? releaseSession,
   }) async {
     final epoch = ++_watchEpoch;
     _pendingWatch = null;
@@ -241,6 +245,7 @@ class TorrentController extends ChangeNotifier {
     }
     await service.call('preparePlayer', {
       'id': id,
+      'releaseSession': ?releaseSession,
       'history': {
         'title': task.title,
         'provider': task.origin.localizedLabel(english?.call() == true),
@@ -336,8 +341,19 @@ class TorrentController extends ChangeNotifier {
 
   void start() {
     if (_disposed || _stopping) return;
-    refresh();
-    _timer ??= Timer.periodic(const Duration(seconds: 1), (_) => refresh());
+    _started = true;
+    unawaited(refresh());
+  }
+
+  void _scheduleRefresh() {
+    if (!_started || _stopping || _disposed) return;
+    final busy =
+        _pendingWatch != null ||
+        _startingVideo ||
+        error != null ||
+        tasks.any((task) => task.active || task.phase == 'queued');
+    _timer?.cancel();
+    _timer = Timer(Duration(seconds: busy ? 1 : 15), refresh);
   }
 
   /// Stop before the native engine saves its session and disconnects.
@@ -358,12 +374,19 @@ class TorrentController extends ChangeNotifier {
         id,
         deleteFiles: args?['deleteFiles'] == true,
       );
-      await refresh();
+      await _refreshAfterCommand();
       return null;
     }
     final result = await service.call(method, args);
-    await refresh();
+    await _refreshAfterCommand();
     return result;
+  }
+
+  // A poll that started before the command may still report an empty queue.
+  // Don't wait out the idle interval to show a newly added or resumed task.
+  Future<void> _refreshAfterCommand() async {
+    if (_refreshFlight case final pending?) await pending;
+    await refresh();
   }
 
   Future<void> refresh() =>
@@ -372,6 +395,9 @@ class TorrentController extends ChangeNotifier {
   Future<void> _refresh() async {
     if (_refreshing || _disposed || _stopping) return;
     _refreshing = true;
+    final wasEmpty = tasks.isEmpty;
+    final previousLimits = limits;
+    final previousError = error;
     try {
       final data = Map<String, dynamic>.from(
         await service.call('status') as Map,
@@ -453,7 +479,6 @@ class TorrentController extends ChangeNotifier {
       _gates.removeWhere((id, _) => !ids.contains(id));
       _phases.removeWhere((id, _) => !ids.contains(id));
       tasks = next;
-      limits = Map<String, dynamic>.from(data['limits'] as Map? ?? limits);
       final persistence = data['persistenceError'] as String?;
       error = persistence == null || persistence.isEmpty
           ? _downloadsError
@@ -470,9 +495,16 @@ class TorrentController extends ChangeNotifier {
     } finally {
       _refreshing = false;
       if (!_disposed && !_stopping) {
+        final changed =
+            loading ||
+            !wasEmpty ||
+            tasks.isNotEmpty ||
+            previousError != error ||
+            !mapEquals(previousLimits, limits);
         loading = false;
-        notifyListeners();
+        if (changed) notifyListeners();
         unawaited(_startVideoWhenReady());
+        _scheduleRefresh();
       }
     }
   }

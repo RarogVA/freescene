@@ -23,6 +23,7 @@ class Pages extends CatalogRepository {
   final requests = <int>[];
   final pages = <int, CatalogPage<CatalogSource>>{};
   bool failNext = false;
+  Completer<CatalogTitle>? delayedDetails;
   Completer<CatalogPage<CatalogSource>>? pending;
   @override
   List<SourceProvider> providers(CatalogTitle title) => [provider];
@@ -34,7 +35,8 @@ class Pages extends CatalogRepository {
     int start = 0,
   }) async => CatalogPage(items: [], total: 0, start: start);
   @override
-  Future<CatalogTitle> details(CatalogTitle title) async => title;
+  Future<CatalogTitle> details(CatalogTitle title) async =>
+      delayedDetails?.future ?? title;
   @override
   Future<CatalogPage<CatalogSource>> sources(
     CatalogTitle title, {
@@ -61,6 +63,123 @@ CatalogPage<CatalogSource> page(
   nextStart: next ?? start,
 );
 void main() {
+  test(
+    'late runtime and aliases restore valid sources without a second request',
+    () async {
+      final details = Completer<CatalogTitle>();
+      final repo = Pages()
+        ..delayedDetails = details
+        ..pages[0] = page(0, [
+          source('short', name: 'Film', seconds: 300),
+          source('alias', name: 'Особое мнение'),
+          source('reaction', name: 'Реакция на Особое мнение'),
+          source('old', name: 'Film (1999)'),
+        ], total: 4);
+      final c = CatalogController(repo);
+      addTearDown(c.dispose);
+      final completion = c.open(title(CatalogKind.movies));
+      await Future<void>.delayed(Duration.zero);
+      expect(c.sources.map((s) => s.row.id), ['old']);
+      expect(c.detailsLoading, isTrue);
+      details.complete(
+        title(CatalogKind.movies).copyWith(
+          originalName: 'Особое мнение',
+          runtimeMinutes: 5,
+          year: 2024,
+        ),
+      );
+      await completion;
+      expect(c.sources.map((s) => s.row.id), ['short', 'alias', 'old']);
+      expect(c.providerStates[provider]!.items, c.sources);
+      expect(c.sourceTotal, 3);
+      expect(repo.requests, [0]);
+    },
+  );
+
+  for (final kind in [CatalogKind.movies, CatalogKind.series]) {
+    test('$kind ignores commentary outside the complete title only', () {
+      final selected = CatalogTitle(
+        kind: kind,
+        id: 'm',
+        name: 'Особое мнение',
+        englishName: 'Minority Report',
+      );
+      for (final watch in [SourceKind.direct, SourceKind.embed]) {
+        bool accepts(String name, [CatalogTitle? work]) => includeCatalogSource(
+          kind,
+          CatalogSource(
+            row: SourceRow(
+              id: 'm',
+              provider: provider,
+              title: name,
+              watch: watch,
+              download: DownloadKind.unavailable,
+              durationSeconds: 7200,
+            ),
+          ),
+          title: work ?? selected,
+        );
+        for (final label in [
+          'РЕАКЦИЯ на «Особое мнение»',
+          'Особое мнение | с реакцией',
+          'Моё мнение о фильме «Особое мнение»',
+          'Особое мнение — мнение зрителя',
+          'Особое мнение_кинообзор',
+          'Особое мнение / разбор концовки',
+          'Рецензия на Особое мнение',
+          'Особое мнение за 15 минут',
+          'Все грехи фильма «Особое мнение»',
+          'Minority Report — пересказ сюжета',
+          'Minority Report | movie REVIEW',
+          'Minority Report | reaction',
+        ]) {
+          expect(accepts(label), isFalse, reason: label);
+        }
+        for (final label in [
+          'Особое_МНЕНИЕ (2002) / Minority Report',
+          '«Особое — мнение» S01E03',
+          'Особое мнение • PreviewStudio • 1080p',
+          'Особое мнение • неразборчивый',
+        ]) {
+          expect(accepts(label), isTrue, reason: label);
+        }
+        final other = CatalogTitle(
+          id: '2',
+          kind: kind,
+          name: 'Цепная реакция',
+          englishName: 'The Review',
+          originalName: 'Обзор недели',
+        );
+        expect(accepts('Цепная реакция / The Review', other), isTrue);
+        expect(accepts('Обзор недели — серия 2', other), isTrue);
+        expect(accepts('Обзор недели — обзор', other), isFalse);
+        expect(accepts('Реакция на «Цепная реакция»', other), isFalse);
+      }
+    });
+  }
+
+  test('commentary-only pages keep the cursor for the full episode', () async {
+    final repo = Pages()
+      ..pages[0] = page(
+        0,
+        [
+          source('discussion', name: 'Film S01E02 — мнения'),
+          source('reaction', name: 'Film S01E02 | реакции'),
+        ],
+        next: 30,
+        total: 3,
+      )
+      ..pages[30] = page(30, [
+        source('episode', name: 'Film S01E02'),
+      ], total: 3);
+    final c = CatalogController(repo);
+    addTearDown(c.dispose);
+    await c.open(title(CatalogKind.series));
+    expect(repo.requests, [0, 30]);
+    expect(c.sources.single.row.id, 'episode');
+    expect(c.sourceTotal, 1);
+  });
+
   test('exclude dates preceding a premiere while preserving numeric titles and dimensions', () {
     final selected = CatalogTitle(
       id: '1',

@@ -321,6 +321,33 @@ void main() {
       );
     },
   );
+  test(
+    'cancelling a release picker closes preparation without opening a stream',
+    () async {
+      final service = TorrentService();
+      final controller = TorrentController(
+        service,
+        () => {},
+        chooseVideo: (_) async => null,
+      );
+      addTearDown(controller.dispose);
+      await controller.refresh();
+      await controller.watch('a' * 40, releaseSession: 'pending');
+      await controller.refresh();
+      expect(
+        service.calls
+            .where((c) => c.$1 == 'preparePlayer')
+            .single
+            .$2!['releaseSession'],
+        'pending',
+      );
+      expect(
+        service.calls.where((c) => c.$1 == 'cancelPreparedPlayer'),
+        hasLength(1),
+      );
+      expect(service.calls.where((c) => c.$1 == 'stream'), isEmpty);
+    },
+  );
   test('missing history file never falls back to first video', () async {
     final service = TorrentService()..replayFile = 9;
     final controller = TorrentController(service, () => {});

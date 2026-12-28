@@ -124,12 +124,37 @@ class CatalogController extends ChangeNotifier {
   int total = 0;
   final _nextByKind = <CatalogKind, int>{},
       _totalsByKind = <CatalogKind, int>{};
-  final _failedKinds = <CatalogKind>{};
+  final _failures = <CatalogKind, Object>{};
+  int get listingGeneration => _generation;
+  String listingError(bool english) {
+    if (!globalSearch || _failures.isEmpty) {
+      return english
+          ? 'Could not load catalogue.'
+          : 'Не удалось загрузить каталог.';
+    }
+    final sections = _failures.keys
+        .map(
+          (section) => switch (section) {
+            CatalogKind.movies => english ? 'Movies' : 'Фильмы',
+            CatalogKind.series => english ? 'Series' : 'Сериалы',
+            CatalogKind.games => english ? 'Games' : 'Игры',
+          },
+        )
+        .join(', ');
+    return english
+        ? 'Could not load $sections.'
+        : 'Не удалось загрузить «$sections».';
+  }
+
   bool loading = true, loadingMore = false, hasMore = false;
   Object? error;
   CatalogTitle? selected;
   List<CatalogSource> sources = [];
   final providerStates = <SourceProvider, ProviderSources>{};
+  // Providers and title details run concurrently. Until the latter arrive,
+  // keep raw rows in arrival order so an alias or runtime can restore a match.
+  final _earlyPages = <(ProviderSources, List<CatalogSource>, int)>[];
+  final _sourceIds = <(SourceProvider, String)>{};
   int get sourceTotal =>
       providerStates.values.fold(0, (sum, p) => sum + p.total);
   bool get sourcesLoading => providerStates.values.any((p) => p.loading);
@@ -255,8 +280,10 @@ class CatalogController extends ChangeNotifier {
     }
   }
 
-  Future<void> _loadListing(int generation) async {
-    final sections = (_failedKinds.isEmpty ? _nextByKind.keys : _failedKinds)
+  Future<void> _loadListing(int generation, {bool retry = false}) async {
+    // Keep failed offsets for explicit retry, without blocking healthy sections.
+    final sections = _nextByKind.keys
+        .where((section) => _failures.containsKey(section) == retry)
         .toList();
     final previous = items;
     final batches = <CatalogKind, List<CatalogTitle>>{};
@@ -307,11 +334,12 @@ class CatalogController extends ChangeNotifier {
       }),
     );
     if (_disposed || generation != _generation) return;
-    _failedKinds
-      ..clear()
-      ..addAll(failures.keys);
-    error = failures.values.firstOrNull;
-    hasMore = _nextByKind.isNotEmpty;
+    for (final section in sections) {
+      _failures.remove(section);
+    }
+    _failures.addAll(failures);
+    error = _failures.values.firstOrNull;
+    hasMore = _nextByKind.keys.any((kind) => !_failures.containsKey(kind));
   }
 
   List<CatalogTitle> _mergeTitles(
@@ -386,6 +414,7 @@ class CatalogController extends ChangeNotifier {
       _sectionFilter = filter;
     }
     selected = null;
+    _earlyPages.clear();
     ++_detailsGeneration;
     repository.cancelSources();
     final generation = ++_generation;
@@ -396,7 +425,7 @@ class CatalogController extends ChangeNotifier {
     total = 0;
     _nextByKind.clear();
     _totalsByKind.clear();
-    _failedKinds.clear();
+    _failures.clear();
     if (globalSearch) {
       for (final section in [
         CatalogKind.series,
@@ -421,8 +450,7 @@ class CatalogController extends ChangeNotifier {
           generation == _generation &&
           globalSearch &&
           items.isEmpty &&
-          hasMore &&
-          error == null);
+          hasMore);
     } catch (e) {
       if (!_disposed && generation == _generation) error = e;
     } finally {
@@ -452,20 +480,24 @@ class CatalogController extends ChangeNotifier {
     );
   }
 
-  Future<void> loadMore() async {
+  Future<void> retryFailed() =>
+      _failures.isEmpty ? browse() : _page(retry: true);
+
+  Future<void> loadMore() => _page(retry: !hasMore && _failures.isNotEmpty);
+
+  Future<void> _page({required bool retry}) async {
     if (_disposed ||
         localCollectionOnly ||
         loading ||
         loadingMore ||
-        !hasMore) {
+        !(retry ? _failures.isNotEmpty : hasMore)) {
       return;
     }
     final generation = _generation;
     loadingMore = true;
-    error = null;
     _changed();
     try {
-      await _loadListing(generation);
+      await _loadListing(generation, retry: retry);
     } catch (e) {
       if (!_disposed && generation == _generation) error = e;
     } finally {
@@ -480,6 +512,8 @@ class CatalogController extends ChangeNotifier {
     final generation = ++_detailsGeneration;
     repository.cancelSources();
     selected = title;
+    _earlyPages.clear();
+    _sourceIds.clear();
     sources = [];
     providerStates.clear();
     detailsLoading = true;
@@ -495,20 +529,27 @@ class CatalogController extends ChangeNotifier {
           final detail = loaded.copyWith(
             year: loaded.year ?? title.year,
             premiere: loaded.premiere ?? title.premiere,
+            runtimeMinutes: loaded.runtimeMinutes ?? title.runtimeMinutes,
+            englishName: loaded.englishName ?? title.englishName,
+            originalName: loaded.originalName ?? title.originalName,
           );
           if (!_disposed && generation == _detailsGeneration) {
             selected = detail;
-            if (detail.premiere != title.premiere ||
-                detail.year != title.year) {
-              bool rejected(CatalogSource source) =>
-                  !includeCatalogSource(detail.kind, source, title: detail);
-              sources = sources.where((s) => !rejected(s)).toList();
+            if (_earlyPages.isNotEmpty &&
+                (detail.premiere != title.premiere ||
+                    detail.year != title.year ||
+                    detail.runtimeMinutes != title.runtimeMinutes ||
+                    detail.name != title.name ||
+                    detail.englishName != title.englishName ||
+                    detail.originalName != title.originalName)) {
+              sources = [];
+              _sourceIds.clear();
               for (final state in providerStates.values) {
-                final before = state.items.length;
-                state.items.removeWhere(rejected);
-                final removed = before - state.items.length;
-                state._excluded += removed;
-                state.total -= removed;
+                state.items.clear();
+                state._excluded = 0;
+              }
+              for (final (state, fresh, total) in _earlyPages) {
+                _addSourcePage(state, fresh, total, detail);
               }
             }
           }
@@ -516,6 +557,7 @@ class CatalogController extends ChangeNotifier {
           if (!_disposed && generation == _detailsGeneration) detailsError = e;
         } finally {
           if (!_disposed && generation == _detailsGeneration) {
+            _earlyPages.clear();
             detailsLoading = false;
             _changed();
             if (_english && selected != null) {
@@ -527,6 +569,26 @@ class CatalogController extends ChangeNotifier {
       for (final provider in providerStates.keys.toList())
         _loadSources(title, provider, generation, 0),
     ]);
+  }
+
+  int _addSourcePage(
+    ProviderSources state,
+    List<CatalogSource> fresh,
+    int total,
+    CatalogTitle title,
+  ) {
+    final added = <CatalogSource>[];
+    for (final source in fresh) {
+      if (!includeCatalogSource(title.kind, source, title: title)) {
+        state._excluded++;
+      } else if (_sourceIds.add((source.row.provider, source.row.id))) {
+        added.add(source);
+      }
+    }
+    state.items.addAll(added);
+    if (added.isNotEmpty) sources = [...sources, ...added];
+    state.total = math.max(state.items.length, total - state._excluded);
+    return added.length;
   }
 
   Future<void> _loadSources(
@@ -548,20 +610,12 @@ class CatalogController extends ChangeNotifier {
         if (_disposed || generation != _detailsGeneration) return;
         String key(CatalogSource s) => '${s.row.provider.name}/${s.row.id}';
         final fresh = page.items.where((s) => state._seen.add(key(s))).toList();
-        final accepted = fresh
-            .where(
-              (s) =>
-                  includeCatalogSource(title.kind, s, title: selected ?? title),
-            )
-            .toList();
-        state._excluded += fresh.length - accepted.length;
-        final existing = sources.map(key).toSet();
-        final added = accepted.where((s) => existing.add(key(s))).toList();
-        state.items.addAll(added);
-        sources = [...sources, ...added];
-        state.total = math.max(
-          state.items.length,
-          page.total - state._excluded,
+        if (detailsLoading) _earlyPages.add((state, fresh, page.total));
+        final added = _addSourcePage(
+          state,
+          fresh,
+          page.total,
+          selected ?? title,
         );
         state.next = page.next;
         // Track raw IDs too: excluded rows must neither stop pagination nor
@@ -570,7 +624,7 @@ class CatalogController extends ChangeNotifier {
             page.hasMore &&
             page.next > start &&
             (page.items.isEmpty || fresh.isNotEmpty);
-        if (added.isNotEmpty || !state.hasMore) break;
+        if (added > 0 || !state.hasMore) break;
         start = state.next;
       }
     } catch (e) {
@@ -606,6 +660,7 @@ class CatalogController extends ChangeNotifier {
       return;
     }
     selected = null;
+    _earlyPages.clear();
     ++_detailsGeneration;
     repository.cancelSources();
     _changed();

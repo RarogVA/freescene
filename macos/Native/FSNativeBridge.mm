@@ -171,6 +171,8 @@ static NSString *FSL(NSString *ru) {
 @property FSWatchLaunch *watchLaunch;
 @property(copy) void (^playbackPauseChanged)(NSString *, BOOL);
 @property(copy) void (^playbackClosed)(NSString *);
+@property(copy) void (^releaseStarted)(NSString *);
+@property BOOL releaseReported;
 @property(copy) void (^retryRequested)(NSString *);
 @property(copy) void (^fileRequested)(NSString *,NSInteger,NSString *);
 - (void)applyAppearance;
@@ -355,7 +357,10 @@ static NSWindow *FSCreatePlayerWindow(void) {
     self.play.enabled=YES;self.retryButton.enabled=YES;
     [self.video cancelInput];
     if(self.taskID && ![self.taskID isEqualToString:task] && self.playbackClosed) self.playbackClosed(self.taskID);
-    if(!task || ![self.taskID isEqualToString:task]) { self.torrentFiles=nil;self.currentFile=-1;self.episodes.hidden=YES; }
+    if(!task || ![self.taskID isEqualToString:task]) {
+        self.torrentFiles=nil;self.currentFile=-1;self.episodes.hidden=YES;self.releaseStarted=nil;
+    }
+    self.releaseReported=NO;
     [self endProvider];
     BOOL keepPaused=task && [self.taskID isEqual:task] && self.userPaused && !self.location.length && location.length;
     ++self.requestGeneration;
@@ -513,12 +518,22 @@ static NSWindow *FSCreatePlayerWindow(void) {
         if(libvlc_audio_set_track(self.player,best)!=0 && current>=0)libvlc_audio_set_track(self.player,current);
     }
 }
+- (void)reportReleaseAt:(libvlc_time_t)time videoOutput:(BOOL)video {
+    if(!self.releaseStarted || self.releaseReported || self.userPaused || self.seeking ||
+       !self.taskID || self.currentFile<0 || !self.location.length || time<=0 || !video)return;
+    self.releaseReported=YES;
+    self.releaseStarted(self.mediaTitle);
+}
 - (void)tick:(id)sender {
     if (!self.window.visible || self.providerView) return;
     self.episodes.hidden=[[self.torrentFiles filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSDictionary *file,NSDictionary *bindings){return [file[@"video"] boolValue];}]] count]<2;
     auto state=libvlc_media_player_get_state(self.player);
     [self applyScale];
     BOOL playing=state==libvlc_Playing;
+    if(playing && self.releaseStarted && !self.releaseReported) {
+        [self reportReleaseAt:libvlc_media_player_get_time(self.player)
+            videoOutput:libvlc_media_player_has_vout(self.player)>0];
+    }
     if(playing)[self choosePreferredAudio];
     [self.watchedClock sample:playing && !self.userPaused && !self.seeking at:NSProcessInfo.processInfo.systemUptime];
     [self.watchLaunch sample:playing && !self.userPaused && !self.seeking at:NSProcessInfo.processInfo.systemUptime];
@@ -551,6 +566,7 @@ static NSWindow *FSCreatePlayerWindow(void) {
 - (void)windowDidResignKey:(NSNotification *)note { [self.video cancelInput]; }
 - (void)windowDidFailToExitFullScreen:(NSWindow *)window { [self.providerView.fullscreen finishEscape]; }
 - (void)windowWillClose:(NSNotification *)note {
+    self.releaseStarted=nil;
     self.watchedClock=nil;self.watchLaunch=nil;
     if(self.sourceWillChange)self.sourceWillChange();
     self.loadingTrailer=NO;self.retryMedia=nil;
@@ -823,6 +839,11 @@ static FSNativeBridge *bridge;
     player.watchedClock=nil;
     if([args[@"watchedSource"] isKindOfClass:NSString.class] && [args[@"watchedTitle"] isKindOfClass:NSString.class]) {
         FSWatchedClock *clock=[FSWatchedClock new];clock.source=args[@"watchedSource"];clock.title=args[@"watchedTitle"];player.watchedClock=clock;
+        __weak FSNativeBridge *owner=self;
+        clock.didMark=^{
+            FSNativeBridge *bridge=owner;
+            if(bridge && !bridge.closing)[bridge.channel invokeMethod:@"watchedChanged" arguments:nil];
+        };
     }
 }
 - (void)handle:(FlutterMethodCall *)call result:(FlutterResult)result {
@@ -898,6 +919,7 @@ static FSNativeBridge *bridge;
         if (!player) { result([FlutterError errorWithCode:@"player" message:@"libVLC could not start" details:nil]); return; }
         if ([kind isEqual:@"embed"]) {
             [player openEmbed:url title:call.arguments[@"title"] ?: @"Video" player:index episodes:episodes context:context];
+            [player.providerView requestPlayback];
         }
         else {
             id<FSProviderAdapter> adapter=FSProviderHost.adapter;
@@ -934,7 +956,19 @@ static FSNativeBridge *bridge;
     }
     if ([call.method isEqualToString:@"preparePlayer"]) {
         FSPlayer *p=[self ensurePlayer]; if(!p) { result([FlutterError errorWithCode:@"player" message:@"libVLC could not start" details:nil]); return; }
-        [p open:@"" title:call.arguments[@"title"] task:call.arguments[@"id"]]; [self trackPlayer:p arguments:call.arguments]; result(nil); return;
+        [p open:@"" title:call.arguments[@"title"] task:call.arguments[@"id"]];
+        [self trackPlayer:p arguments:call.arguments];
+        p.releaseStarted=nil;
+        NSString *session=call.arguments[@"releaseSession"];
+        if([session isKindOfClass:NSString.class] && session.length) {
+            __weak FSNativeBridge *weak=self;
+            p.releaseStarted=^(NSString *file) {
+                FSNativeBridge *s=weak;
+                if(s && !s.closing) [s.channel invokeMethod:@"releasePlaybackStarted"
+                    arguments:@{@"session":session,@"file":file}];
+            };
+        }
+        result(nil); return;
     }
     if ([call.method isEqualToString:@"choosePlayerVideo"]) {
         FSPlayer *p=self.player;NSString *task=call.arguments[@"id"] ?: @"";

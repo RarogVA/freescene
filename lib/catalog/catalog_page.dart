@@ -18,6 +18,7 @@ import '../navigation/catalog_section_swipe.dart';
 import '../widgets/desktop_controls.dart';
 import '../domain/provider_display.dart';
 import 'source_metadata.dart';
+import 'source_results.dart';
 import 'watched.dart';
 import 'tracker_updates.dart';
 import 'truncated_text.dart';
@@ -30,6 +31,31 @@ String catalogError(Object error, bool english) => error is ProviderError
     : english
     ? 'Could not complete the request. Retry.'
     : 'Не удалось выполнить запрос. Повторите попытку.';
+
+// Dispose the stored scroll position on a new search, refresh, or Home.
+// The bucket survives opening and closing a title within the same listing.
+class _ListingSession extends StatefulWidget {
+  const _ListingSession({required this.generation, required this.child});
+  final int generation;
+  final Widget child;
+
+  @override
+  State<_ListingSession> createState() => _ListingSessionState();
+}
+
+class _ListingSessionState extends State<_ListingSession> {
+  var bucket = PageStorageBucket();
+
+  @override
+  void didUpdateWidget(_ListingSession oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.generation != oldWidget.generation) bucket = PageStorageBucket();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      PageStorage(bucket: bucket, child: widget.child);
+}
 
 class CatalogPageView extends StatelessWidget {
   const CatalogPageView({
@@ -59,10 +85,12 @@ class CatalogPageView extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: controller,
-    builder: (context, _) {
-      if (controller.selected == null) return _listing(context);
-      return _details(context, controller.selected!);
-    },
+    builder: (context, _) => _ListingSession(
+      generation: controller.listingGeneration,
+      child: controller.selected == null
+          ? _listing(context)
+          : _details(context, controller.selected!),
+    ),
   );
   Widget _error(Object error, VoidCallback retry) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 12),
@@ -387,9 +415,7 @@ class CatalogPageView extends StatelessWidget {
               onChanged: controller.search.isEmpty ? onKindChanged : null,
               child: _AutoPagedCatalogue(
                 controller: controller,
-                key: ValueKey(
-                  'catalog-${controller.favoritesOnly}-${controller.queueOnly}-${controller.kind}-${controller.search}-${controller.filter.hashCode}',
-                ),
+                key: PageStorageKey(controller.listingGeneration),
                 slivers: [
                   if (controller.localCollectionOnly &&
                       (controller.queueOnly
@@ -430,11 +456,19 @@ class CatalogPageView extends StatelessWidget {
                     SliverPadding(
                       padding: const EdgeInsets.symmetric(horizontal: 24),
                       sliver: SliverToBoxAdapter(
-                        child: _error(
-                          controller.error!,
-                          () => controller.items.isEmpty
-                              ? controller.browse()
-                              : controller.loadMore(),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(controller.listingError(english)),
+                            ),
+                            TextButton.icon(
+                              onPressed: controller.loadingMore
+                                  ? null
+                                  : controller.retryFailed,
+                              icon: const Icon(Icons.refresh),
+                              label: Text(tr('Повторить', 'Retry')),
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -715,7 +749,6 @@ class _AutoPagedCatalogueState extends State<_AutoPagedCatalogue> {
         c.selected == null &&
         !c.loading &&
         !c.loadingMore &&
-        c.error == null &&
         c.hasMore &&
         scroll.position.extentAfter < 600) {
       unawaited(c.loadMore());
@@ -813,6 +846,7 @@ class SourceTable extends StatefulWidget {
 
 class _SourceTableState extends State<SourceTable> {
   final sourceSearch = TextEditingController();
+  final expanded = <String>{};
   int? season, episode;
   final hiddenProviders = <SourceProvider>{};
   Set<SourceProvider> get providers => visibleProviders(
@@ -821,6 +855,10 @@ class _SourceTableState extends State<SourceTable> {
   @override
   void didUpdateWidget(SourceTable oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.title?.id != oldWidget.title?.id ||
+        widget.title?.kind != oldWidget.title?.kind) {
+      expanded.clear();
+    }
     hiddenProviders.retainAll(providers);
     if (season != null &&
         !seasons.availableSourceSeasons(widget.sources).contains(season)) {
@@ -854,16 +892,14 @@ class _SourceTableState extends State<SourceTable> {
     });
     try {
       await widget.onUseSource!(source, watch);
-      if (watch && mounted) {
-        final title = widget.title, updates = widget.updates;
-        if (title != null && updates != null) {
-          final events = updates.pendingEvents(title, source);
-          if (events.isNotEmpty) updates.acknowledge(title, events);
-        }
-      }
     } catch (e) {
       if (mounted) {
-        setState(() => failures[key] = catalogError(e, widget.english));
+        setState(() {
+          failures[key] = catalogError(e, widget.english);
+          if (alternativeSourcesKey(source) case final group?) {
+            expanded.add(group);
+          }
+        });
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(catalogError(e, widget.english))),
         );
@@ -964,36 +1000,17 @@ class _SourceTableState extends State<SourceTable> {
 
   @override
   Widget build(BuildContext context) {
-    String normalized(String text) => text
-        .toLowerCase()
-        .replaceAll('ё', 'е')
-        .replaceAll(RegExp(r'\s+'), ' ')
-        .trim();
-    final query = normalized(sourceSearch.text);
-    var sources = widget.sources
-        .where(
-          (source) =>
-              !providerIsHidden(source.row.provider) &&
-              !hiddenProviders.contains(source.row.provider) &&
-              normalized(source.row.title).contains(query) &&
-              (!widget.series ||
-                  season == null ||
-                  seasons.sourceMatchesSeason(source, season!)) &&
-              (!widget.series ||
-                  episode == null ||
-                  seasons
-                      .sourceEpisodes(source, season: season)
-                      .contains(episode)),
-        )
-        .toList();
-    final updateTitle = widget.title;
-    final updates = widget.updates;
-    if (updateTitle != null && updates != null) {
-      sources = pendingFirst(
-        sources,
-        (source) => updates.pendingEvents(updateTitle, source),
-      );
-    }
+    final sources = sourceResults(
+      widget.sources,
+      title: widget.title,
+      updates: widget.updates,
+      series: widget.series,
+      season: widget.series ? season : null,
+      episode: widget.series ? episode : null,
+      hiddenProviders: hiddenProviders,
+      query: sourceSearch.text,
+      expanded: expanded,
+    );
     final scroll = _buildSourceScroll(context, sources);
     if (widget.toolbarBuilder case final toolbar?) {
       return Column(
@@ -1024,7 +1041,7 @@ class _SourceTableState extends State<SourceTable> {
 
   Widget _buildSourceScroll(
     BuildContext context,
-    List<CatalogSource> sources,
+    SourceResults sources,
   ) => LayoutBuilder(
     builder: (context, constraints) {
       final inset = widget.introduction == null ? 0.0 : 24.0;
@@ -1105,6 +1122,9 @@ class _SourceTableState extends State<SourceTable> {
       ];
       final background = Theme.of(context).scaffoldBackgroundColor;
       final tableColor = Theme.of(context).colorScheme.surfaceContainer;
+      final unique = sources.uniqueCount == sources.matchedCount
+          ? ''
+          : ' · ${tr('Уникальных', 'Unique')}: ${sources.uniqueCount}';
       final header = ColoredBox(
         color: background,
         child: Column(
@@ -1169,7 +1189,9 @@ class _SourceTableState extends State<SourceTable> {
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: Text(
-                  '${tr('Найдено', 'Results')}: ${sources.length} / ${widget.sources.length}',
+                  '${tr('Найдено', 'Results')}: ${sources.matchedCount} / ${widget.sources.length}$unique',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
             ),
@@ -1356,10 +1378,28 @@ class _SourceTableState extends State<SourceTable> {
             if (widget.sources.isNotEmpty) ...[
               PinnedHeaderSliver(child: header),
               SliverList(
-                delegate: SliverChildBuilderDelegate(
-                  (context, index) => sourceRow(sources[index]),
-                  childCount: sources.length,
-                ),
+                delegate: SliverChildBuilderDelegate((context, index) {
+                  final row = sources.rows[index];
+                  if (row.source case final source?) {
+                    return KeyedSubtree(
+                      key: ValueKey(row.key),
+                      child: sourceRow(source),
+                    );
+                  }
+                  return Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton.icon(
+                      key: ValueKey('source-toggle-${row.key}'),
+                      onPressed: () => setState(() {
+                        if (!expanded.remove(row.key)) expanded.add(row.key);
+                      }),
+                      icon: Icon(
+                        row.expanded ? Icons.expand_less : Icons.expand_more,
+                      ),
+                      label: Text(row.label(widget.english)),
+                    ),
+                  );
+                }, childCount: sources.rows.length),
               ),
             ],
             if (widget.footer != null)

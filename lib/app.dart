@@ -4,6 +4,7 @@ import 'history/watch_history_page.dart';
 import 'history/history_playback.dart';
 import 'catalog/watched.dart';
 import 'catalog/tracker_updates.dart';
+import 'catalog/release_playback.dart';
 
 import 'package:freescene_provider_api/freescene_provider_api.dart';
 
@@ -185,14 +186,16 @@ class _FreeSceneAppState extends State<FreeSceneApp>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      unawaited(widget.updates?.refresh());
+      unawaited(watched.refresh());
+      unawaited(widget.updates?.refresh(force: false));
     }
     if (state == AppLifecycleState.resumed && _page == _Page.history) {
       watchHistory.refresh();
     }
   }
 
-  late final watched = WatchedController(NativeTorrentService.channel)..start();
+  late final watched = WatchedController(NativeTorrentService.channel)
+    ..refresh();
 
   late Preferences _preferences = widget.initialPreferences;
   _Page _page = _Page.movies;
@@ -203,6 +206,7 @@ class _FreeSceneAppState extends State<FreeSceneApp>
   bool get _sidebarCollapsed => _preferences.sidebarCollapsed;
   int _catalogViewGeneration = 0;
   TorrentController? _torrents;
+  late final _releasePlayback = ReleasePlayback(widget.updates);
   CatalogController? _catalog;
   final _search = TextEditingController();
   String _catalogSearch = '', _favoriteSearch = '', _queueSearch = '';
@@ -216,6 +220,10 @@ class _FreeSceneAppState extends State<FreeSceneApp>
       NativeTorrentService.channel.setMethodCallHandler((call) async {
         if (call.method == 'canOfferStartupUpdate') {
           return mounted && !(_navigator.currentState?.canPop() ?? true);
+        } else if (call.method == 'releasePlaybackStarted') {
+          _releasePlayback.started(call.arguments);
+        } else if (call.method == 'watchedChanged') {
+          await watched.refresh();
         } else if (call.method == 'navigateBack') {
           return _navigateBack(call.arguments);
         } else if (call.method == 'applicationWillTerminate') {
@@ -658,6 +666,7 @@ class _FreeSceneAppState extends State<FreeSceneApp>
     if (watch) {
       await _torrents!.watch(
         id,
+        releaseSession: _releasePlayback.begin(title, source),
         identity: identity,
         history: sourceWatchHistory(title, resolved, _preferences.english),
       );
